@@ -37,31 +37,43 @@ changelog:
      on magic numbers: in-repo, not constructor kwargs):
      `LOGIN_CODE_LENGTH = 6`, `LOGIN_CODE_TTL_SECONDS = 600`,
      `LOGIN_CODE_MAX_ATTEMPTS = 5`.
+   - The code is stored under `f"$LoginCode:{type(self).__name__}:{self.id}"`,
+     in the project's `$`-prefixed internal namespace (`$NR:`, `$CF:`,
+     `$CSQ:`). That way index rebuilds that scan instance-shaped keys never
+     treat it as a candidate instance.
+   - Both methods are one Lua script each, run through
+     `popoto.redis_db.run_lua(get_REDIS_DB(), ...)`. Each check-and-change
+     then happens in one atomic step on the server. The client comes from
+     `get_REDIS_DB()`, never an imported `POPOTO_REDIS_DB` (CLAUDE.md).
+   - The hash is computed server-side with `redis.sha1hex(salt .. code)`
+     (available in Redis and Valkey Lua). Python imports no `hashlib`, so
+     nothing re-raises B324.
+     - The salted hash only keeps the plain code out of Redis.
+     - The real protection is the code's randomness, its 10-minute TTL and
+       the 5-attempt limit. A 10^6 space capped at 5 guesses per issued
+       code is what makes it safe, not the hash.
    - `issue_login_code(self) -> str`:
-     - Generate the code with `secrets.randbelow(10**LOGIN_CODE_LENGTH)`,
-       zero-padded.
-     - Store `sha256(salt + code)` and the random salt in one Redis hash at
-       `f"{type(self).__name__}:_login_code:{self.id}"`, with
-       `attempts = 0`, `EXPIRE LOGIN_CODE_TTL_SECONDS`, written in one
-       MULTI pipeline.
-     - Return the plain code, for the caller to send.
-     - Issuing again replaces any earlier code. Only one code is live per
+     - Python generates the code with `secrets.randbelow(10**LOGIN_CODE_LENGTH)`,
+       zero-padded, and the salt with `secrets.token_hex(16)`.
+     - The issue script runs `DEL key`, then
+       `HSET key salt <salt> hash sha1hex(salt..code) attempts 0`, then
+       `EXPIRE key LOGIN_CODE_TTL_SECONDS`.
+     - Returns the plain code, for the caller to send.
+     - Issuing again replaces any earlier code, so only one code is live per
        user.
-     - The client comes from `get_REDIS_DB()`, never an imported
-       `POPOTO_REDIS_DB` (CLAUDE.md).
    - `verify_login_code(self, code) -> bool`:
-     - `HINCRBY attempts 1` first. It is atomic, so parallel guesses cannot
-       slip past the limit with a read-modify-write.
-     - Then fetch the hash. A missing key (never issued, expired, or already
-       used) returns False.
-     - Attempts over `LOGIN_CODE_MAX_ATTEMPTS` → delete the key, return False.
-     - Compare with `hmac.compare_digest`. On a match → delete the key
-       (single use), return True.
-     - A non-string or empty code returns False without touching the counter.
-     - Guard the `HINCRBY`-on-missing-key case: it would create a key with no
-       TTL. Check `EXISTS` in the same pipeline, or delete when `HGET hash`
-       comes back empty. Either is fine as long as no TTL-less key is left
-       behind.
+     - A non-string or empty code returns False before any Redis call.
+     - Otherwise the verify script runs these steps in order:
+       1. If the key is missing (never issued, expired, or already used),
+          return 0 and write nothing. No TTL-less key can be created.
+       2. `n = HINCRBY key attempts 1`.
+       3. If `n > max`, `DEL` and return 0.
+       4. If `sha1hex(salt .. candidate) == hash`, `DEL` and return 1.
+       5. Otherwise, `DEL` if `n >= max`, and return 0.
+     - Being atomic, two concurrent correct verifications cannot both
+       succeed, and no step can delete a code issued in between.
+     - Comparing hashes in Lua with `==` is not a timing concern: the
+       attacker does not know the salt, and is capped at 5 tries.
    - Docstrings: the module docstring and the old property's usage example
      show the new issue/verify flow. The "Security Considerations" text that
      said the code is not secure goes.
@@ -86,10 +98,22 @@ changelog:
 
 ## Tests (`tests/test_django_login_code.py`)
 
-- The test model is a `User` subclass with `email = Field()`, and model-scoped
-  cleanup.
-- `django.contrib.auth.backends.BaseBackend` is stubbed in `sys.modules` when
-  Django is absent. It is absent from every extra, and the `.venv` has none.
+- The test model is a `User` subclass. Popoto subclassing of a concrete Model
+  drops inherited fields (critique, observed on DB 15: only
+  `_auto_key`/`email` survive, and `id` is the shared class attribute). So
+  the subclass re-declares `id = AutoKeyField()`,
+  `username = KeyField(unique=True)`, `email = Field()`,
+  `is_active = BooleanField(default=True)` and
+  `last_login = DatetimeField(null=True)`. Cleanup is model-scoped, plus the
+  `$LoginCode:` keys the test created.
+- A sanity test asserts two test users have distinct `id`s and distinct
+  login-code keys, so cases 11 and 12 cannot pass vacuously.
+- When Django is absent, `django.contrib.auth.backends.BaseBackend` is stubbed
+  with `monkeypatch.setitem(sys.modules, ...)` for `django`,
+  `django.contrib`, `django.contrib.auth` and
+  `django.contrib.auth.backends`. `auth_backend` is imported inside that
+  fixture, and its `sys.modules` entry is removed afterwards with
+  monkeypatch, so the stub does not leak into the rest of the suite. It is absent from every extra, and the `.venv` has none.
   The password path is untested because passlib is not installed either.
 
 Cases:
@@ -103,7 +127,8 @@ Cases:
    still lets the right code through (the boundary).
 5. Expired: set the key's TTL to 1 ms (or `PEXPIRE` it) → False.
 6. Never issued → False, and no key is left behind (`EXISTS` is 0, so there
-   is no TTL-less leftover).
+   is no TTL-less leftover). After a verify on an issued code, the key's TTL
+   is still positive.
 7. `None`, `""` and an int → False.
 8. An `@example.com` user with `"1234"` → False. A user can't log in with a
    code they were never sent.
@@ -115,6 +140,11 @@ Cases:
     `last_login`. A wrong code returns None. An inactive user returns None
     even with the right code.
 12. Another user's code does not verify for this user.
+13. Single use under a race: run the verify script twice on one issued code
+    through one pipeline (`run_lua` on a pipeline). The results are
+    exactly `[1, 0]`.
+14. A key `DEL`ed between issue and verify (simulating consumption
+    elsewhere) → False.
 
 Suites:
 
