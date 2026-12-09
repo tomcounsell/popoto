@@ -217,3 +217,9 @@ select = ["E4", "E7", "E9", "F"]
 # "I" (isort) is intentionally not selected: import order is owned by isort
 # (line_length 79 in [tool.isort]) and enabling it here would rewrite import
 # blocks across the package.
+
+# The developer lock (uv.lock) covers Python 3.11+ only: the releases fixing
+# Pillow's and filelock's security advisories need 3.11. Published support is
+# unchanged (requires-python above); a 3.10 contributor installs from floors.
+[tool.uv]
+environments = ["python_full_version >= '3.11' and sys_platform != 'emscripten'"]
