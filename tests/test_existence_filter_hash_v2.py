@@ -914,11 +914,11 @@ def class_set_size(model) -> int:
 
 
 def lapse(key: str) -> None:
-    """Let ``key`` expire, as a dead rebuild's lock does."""
-    get_REDIS_DB().pexpire(key, 1)
-    deadline = time.monotonic() + 2
-    while get_REDIS_DB().exists(key) and time.monotonic() < deadline:
-        time.sleep(0.005)
+    """Remove ``key`` as a dead rebuild's lapsed lock is removed.
+
+    Deleted, not expired: a short PEXPIRE races a running renewer, which can
+    reset the TTL inside the window so the lock never lapses."""
+    get_REDIS_DB().delete(key)
     assert not get_REDIS_DB().exists(key)
 
 
@@ -1120,7 +1120,7 @@ class TestRebuildLock:
 
         def lapsing(cls, batch_size):
             lapse(LOCK)
-            time.sleep(0.3)  # the renewer runs and finds it gone
+            time.sleep(1.0)  # ten renewer intervals: it runs and finds it gone
             return original(batch_size)
 
         monkeypatch.setattr(HashRace, "_rebuild_from_records", classmethod(lapsing))
