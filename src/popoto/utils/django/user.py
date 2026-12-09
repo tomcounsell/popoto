@@ -53,6 +53,7 @@ See Also:
     - KeyField for understanding username uniqueness enforcement
 """
 
+import secrets
 from datetime import datetime
 from ...fields.field import Field
 from ...fields.datetime_field import DatetimeField
@@ -60,12 +61,48 @@ from ...fields.shortcuts import KeyField, AutoKeyField, BooleanField
 from ...models.base import Model
 from ..mixins.timestampable import Timestampable
 
-# Number of digits in the generated login code
-LOGIN_CODE_LENGTH = 4
+# One-time login codes (see User.issue_login_code). Pinned here, not exposed as
+# kwargs: the safety of a short numeric code rests on these three together, a
+# 10**6 space, a short life, and few guesses per issued code.
+LOGIN_CODE_LENGTH = 6
+LOGIN_CODE_TTL_SECONDS = 600
+LOGIN_CODE_MAX_ATTEMPTS = 5
 
-# Login code returned for test accounts (emails ending with TEST_ACCOUNT_DOMAIN)
-TEST_ACCOUNT_DOMAIN = "@example.com"
-TEST_ACCOUNT_LOGIN_CODE = "1234"
+# Replace any earlier code with a new one: salted hash, zero attempts, a TTL.
+# KEYS[1] code key; ARGV salt, code, ttl seconds.
+_ISSUE_LOGIN_CODE_LUA = """
+redis.call('DEL', KEYS[1])
+redis.call('HSET', KEYS[1], 'salt', ARGV[1],
+           'hash', redis.sha1hex(ARGV[1] .. ARGV[2]), 'attempts', 0)
+redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]))
+return 1
+"""
+
+# Count the attempt, enforce the limit, compare, consume: one atomic step, so
+# two concurrent correct guesses cannot both succeed and nothing is written
+# for a code that was never issued (no TTL-less key).
+# KEYS[1] code key; ARGV candidate, max attempts. Returns 1 on a match.
+_VERIFY_LOGIN_CODE_LUA = """
+if redis.call('EXISTS', KEYS[1]) == 0 then
+  return 0
+end
+local n = redis.call('HINCRBY', KEYS[1], 'attempts', 1)
+local max = tonumber(ARGV[2])
+if n > max then
+  redis.call('DEL', KEYS[1])
+  return 0
+end
+local salt = redis.call('HGET', KEYS[1], 'salt')
+local stored = redis.call('HGET', KEYS[1], 'hash')
+if salt and stored and redis.sha1hex(salt .. ARGV[1]) == stored then
+  redis.call('DEL', KEYS[1])
+  return 1
+end
+if n >= max then
+  redis.call('DEL', KEYS[1])
+end
+return 0
+"""
 
 # Terms of service must be agreed to after this date to be considered valid.
 # Update this date when new terms are published.
@@ -249,54 +286,79 @@ class User(Timestampable, Model):
         }
 
     @property
-    def four_digit_login_code(self):
-        """Generate a deterministic 4-digit code for passwordless login flows.
+    def login_code_key(self) -> str:
+        """Redis key holding this user's pending one-time login code.
 
-        Creates a short numeric code derived from user identity and login
-        timestamp. This enables "magic link" or SMS-based authentication
-        without storing additional tokens.
+        Lives in popoto's ``$``-prefixed internal namespace so index rebuilds
+        that scan instance-shaped keys never take it for a model instance.
+        """
+        return f"$LoginCode:{type(self).__name__}:{self.id}"
 
-        Design Rationale:
-            The code changes with each login (via last_login), making it
-            single-use without requiring a separate token table. The
-            deterministic generation means no database write is needed
-            to create the code.
+    def issue_login_code(self) -> str:
+        """Create a one-time login code for passwordless login and return it.
+
+        The code is random (``secrets``), ``LOGIN_CODE_LENGTH`` digits, and
+        valid for ``LOGIN_CODE_TTL_SECONDS``. Only a salted hash is stored;
+        the plain code is returned once, for the caller to send (email, SMS).
+        Issuing again replaces any earlier code, so one code is live per user.
 
         Returns:
-            str: A 4-digit numeric code (e.g., "7823")
+            str: The code, zero-padded (e.g. ``"004271"``).
 
         Example:
-            # Email-based passwordless login
-            user = User.query.get(email=submitted_email)
-            code = user.four_digit_login_code
+            code = user.issue_login_code()
             send_email(user.email, f"Your login code is: {code}")
 
-            # Later, when user submits the code
-            if submitted_code == user.four_digit_login_code:
-                user.last_login = datetime.now()  # Invalidates old code
-                user.save()
+            # Later, when the user submits it
+            if user.verify_login_code(submitted_code):
                 create_session(user)
 
-        Security Considerations:
-            - 4 digits provides only 10,000 combinations; implement rate
-              limiting and lockout after failed attempts.
-            - Test accounts (@example.com) always return "1234" for
-              automated testing convenience.
-            - The code is not cryptographically secure; use for low-risk
-              authentication only.
-
         Note:
-            References self.email which may be commented out in the current
-            implementation.
+            How often codes may be sent is the calling app's to limit; each
+            issued code gets its own ``LOGIN_CODE_MAX_ATTEMPTS`` guesses.
         """
-        import hashlib
+        from ...redis_db import get_REDIS_DB, run_lua
 
-        if self.email.endswith(TEST_ACCOUNT_DOMAIN):
-            return TEST_ACCOUNT_LOGIN_CODE
-        hash_object = hashlib.md5(
-            bytes(f"{self.id}{self.email}{self.last_login}", encoding="utf-8")
+        code = f"{secrets.randbelow(10**LOGIN_CODE_LENGTH):0{LOGIN_CODE_LENGTH}d}"
+        salt = secrets.token_hex(16)
+        run_lua(
+            get_REDIS_DB(),
+            _ISSUE_LOGIN_CODE_LUA,
+            1,
+            self.login_code_key,
+            salt,
+            code,
+            LOGIN_CODE_TTL_SECONDS,
         )
-        return str(int(hash_object.hexdigest(), 16))[-LOGIN_CODE_LENGTH:]
+        return code
+
+    def verify_login_code(self, code) -> bool:
+        """Check a submitted login code, consuming it on success.
+
+        Returns True only for the code most recently issued to this user,
+        within its lifetime, and within ``LOGIN_CODE_MAX_ATTEMPTS`` tries.
+        A match deletes the code (single use); reaching the attempt limit
+        deletes it too, so the user must request a new one.
+
+        Args:
+            code: The code the user submitted.
+
+        Returns:
+            bool: True if the code matched and was consumed.
+        """
+        if not isinstance(code, str) or not code:
+            return False
+        from ...redis_db import get_REDIS_DB, run_lua
+
+        result = run_lua(
+            get_REDIS_DB(),
+            _VERIFY_LOGIN_CODE_LUA,
+            1,
+            self.login_code_key,
+            code,
+            LOGIN_CODE_MAX_ATTEMPTS,
+        )
+        return int(result) == 1
 
     @property
     def is_agreed_to_terms(self) -> bool:

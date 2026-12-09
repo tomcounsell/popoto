@@ -23,7 +23,7 @@ Integration:
             login(request, user)
 
 Trade-offs:
-    - Supports dual authentication: traditional passwords AND time-based login codes
+    - Supports dual authentication: traditional passwords AND one-time login codes
     - No Django ORM integration means no built-in admin, permissions, or groups
     - Users are queried by email (not username) to support modern auth patterns
 """
@@ -41,7 +41,8 @@ class PopotoAuthBackend(BaseBackend):
     than a traditional SQL database. It supports two authentication methods:
 
     1. Password authentication: Standard secure password verification using PBKDF2-SHA256
-    2. Login code authentication: Time-sensitive four-digit codes for passwordless login
+    2. Login code authentication: one-time codes from User.issue_login_code()
+       (random, expiring, attempt-limited) for passwordless login
 
     The dual authentication approach accommodates both traditional web apps (password-based)
     and mobile/API scenarios where magic links or SMS codes provide better UX.
@@ -55,8 +56,9 @@ class PopotoAuthBackend(BaseBackend):
 
         # In your view
         user = authenticate(request, email='user@example.com', password='secret')
-        # OR
-        user = authenticate(request, email='user@example.com', login_code='1234')
+        # OR, passwordless: send the user an issued code, then
+        code = user.issue_login_code()  # send this by email or SMS
+        user = authenticate(request, email='user@example.com', login_code=code)
     """
 
     def authenticate(self, request, email=None, login_code=None, password=None):
@@ -69,7 +71,7 @@ class PopotoAuthBackend(BaseBackend):
 
         The method accepts both `password` and `login_code` to support:
         - Traditional password-based login for web applications
-        - Passwordless login via time-sensitive codes (magic links, SMS verification)
+        - Passwordless login via one-time codes (User.issue_login_code())
 
         Only one credential type needs to match for authentication to succeed.
 
@@ -77,7 +79,8 @@ class PopotoAuthBackend(BaseBackend):
             request: Django HttpRequest object (required by Django's auth contract,
                      but not used in this implementation)
             email: User's email address used as the lookup key
-            login_code: Optional four-digit code for passwordless authentication
+            login_code: Optional one-time code from User.issue_login_code();
+                        consumed on success
             password: Optional password for traditional authentication
 
         Returns:
@@ -96,7 +99,7 @@ class PopotoAuthBackend(BaseBackend):
             return None
         if any(
             [
-                login_code and login_code == user.four_digit_login_code,
+                login_code and user.verify_login_code(login_code),
                 password and user.check_password(password),
             ]
         ):

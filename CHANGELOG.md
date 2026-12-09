@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The Django helper's passwordless login code is now a real one-time code.
+  `popoto.utils.django.user.User.four_digit_login_code` was the last four
+  digits of an md5 of the user's id, email and last login: no secret, no
+  expiry, unlimited guesses. And any `@example.com` account logged in with
+  `1234`. Both are removed. `User.issue_login_code()` returns a random
+  6-digit code, stored only as a salted hash, valid for 10 minutes, for 5
+  attempts, and single use. `User.verify_login_code(code)` checks it, and
+  `PopotoAuthBackend` uses it for `login_code=`. **Breaking:** callers of
+  `four_digit_login_code`, `TEST_ACCOUNT_DOMAIN` or `TEST_ACCOUNT_LOGIN_CODE`
+  must switch to `issue_login_code()`; tests use the code it returns.
+
 ## [1.10.1] - 2026-10-16
 
 ### Documentation
