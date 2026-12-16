@@ -41,10 +41,17 @@ Finding: `dependencies:tomcounsell/popoto:config:dependabot-pr-backlog`.
 One commit on the task branch (based on GitHub main `3ccf0299`) that changes
 `uv.lock` and nothing else:
 
-1. Take #865's lock as Dependabot wrote it: `git checkout 456237af -- uv.lock`. Its
-   lock-check already passes.
-2. `uv lock --upgrade-package pygments==2.21.0`. This should move only Pygments; if
-   it moves anything else, stop and say so.
+1. From main's lock, pin-upgrade exactly #865's packages to #865's versions
+   (`uv lock --upgrade-package voyageai==0.6.1 ...`; #865's head `456237af` fetched
+   from GitHub to compare against) **except mypy and what it brings (librt,
+   ast-serialize, mypy-extensions)**, plus `pygments==2.21.0`.
+   mypy stays at 2.3.1 because that is the version `lint.yml` pins and
+   `scripts/mypy_baseline.json` records. `mypy_ratchet.py` refuses to compare on a
+   mismatch, so a lock on 2.4.1 would quietly lose a contributor their local type
+   gate. Moving mypy means bumping that pin and the baseline together, which makes
+   it a separate change and not lock-only.
+2. Check that every package entry other than the four mypy ones and Pygments is
+   identical to #865's lock.
 
 The project lands lock-only fixes by merging the task branch. Once it is on main, #865
 and #855 are superseded like the rest.
@@ -78,14 +85,14 @@ revert is one commit.
      `openai.OpenAI(api_key="x")` and confirm `client.embeddings.create` exists.
    - `huggingface-hub` 2.6 with the benchmark extra synced: `import
      sentence_transformers` succeeds.
-   - `mcp` 2.3: `from mcp.server.fastmcp import FastMCP`, and the MCP server tests
+   - `mcp` 2.3: `from mcp.server.mcpserver import MCPServer`, and the MCP server tests
      pass.
    - `voyageai` 0.6: `voyageai.Client` exists.
 4. Dev tooling a contributor gets from the lock:
    - `black --check src/ tests/` (unchanged black).
-   - `ruff check src/` under ruff 0.17.6. This is informational: lint.yml installs
-     from floors. If new findings appear, list them in the delivery rather than fix
-     them here.
+   - `ruff check src/` under ruff 0.17.6. This is informational only: lint.yml pins
+     ruff==0.16.2. It is no reason to drop ruff from the group.
+   - `scripts/mypy_ratchet.py` against the lock's mypy 2.3.1.
 5. Full `pytest` on Python 3.12, installed from the lock with the extras CI uses, on
    an isolated DB (`POPOTO_TEST_DB` set to a free DB). Compare any failure against a
    run on base `3ccf0299` in the same environment, since about 12 failures are
