@@ -28,9 +28,14 @@ committing (`gh api repos/<owner>/<repo>/commits/<ref> --jq .sha` for both the m
 ref and the version tag must agree) and uses the fresh values if a ref has moved.
 
 Files: `deploy-docs.yml`, `examples.yml`, `guard-main-push.yml`, `hermes-contract.yml`,
-`lint.yml`, `lock-check.yml`, `release.yml`, `tests.yml` (27 `uses:` lines). Form:
+`lint.yml`, `lock-check.yml`, `release.yml`, `tests.yml` (25 `uses:` lines: deploy-docs 2,
+examples 3, guard-main-push 1, hermes-contract 2, lint 6, lock-check 2, release 3, tests 6). Form:
 `uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`, keeping
 any existing `with:`/`name:` lines untouched.
+
+Base: GitHub main at `3ccf0299` (it moved `.github/dependabot.yml` and CLAUDE.md;
+the github-actions comment is unchanged, now at lines 106-113). Before editing, the
+builder fetches GitHub main again and rebases if it has moved.
 
 Also update the stale comment on the `github-actions` entry in `.github/dependabot.yml`
 (it still names checkout@v4/setup-python@v5/setup-uv@v5 and says the publish action
@@ -70,6 +75,19 @@ refs moving lets a compromised upstream branch run in the job that publishes pop
 
 ## Landing
 
-Non-docs change, so not a direct push to main (CLAUDE.md); it lands by the task
-branch merge, as the December lock fixes did. No CHANGELOG entry (CI-only, not
-user-facing).
+The project's practice for non-docs changes is a branch and a pull request:
+CLAUDE.md's Git Workflow allows direct pushes to main only for `docs/`, `CLAUDE.md`
+and `.claude/commands/`, and `guard-main-push.yml` enforces it. `.github/` is outside
+that allowance. The December fixes that were pushed straight to main (b89b8f9f,
+078359b5, a62609a5, 84366f99, a349c156, 3ccf0299) each turned that guard red; the
+last landing it passed was a merged PR (#858), and earlier action bumps landed as
+PRs (#710, #711). This change also edits the guard's own workflow, so pushing it to
+main would trip the guard on its own fix.
+
+So this task does not land by merging to main. The builder commits on the task
+branch, requests `push_branch` to `fix/actions-sha-pinning` at the head commit, and
+ends with `stop.md` instead of `done.md`, so the kernel does not merge. The note
+names the branch and the PR it should become (title "ci: pin workflow actions to
+commit SHAs", body from this plan), for the chat session to open or put to the dev
+room; this task cannot open a PR through its own effects. No CHANGELOG entry
+(CI-only, not user-facing).
