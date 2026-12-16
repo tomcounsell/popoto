@@ -944,6 +944,13 @@ class TestIsolationWarning:
                 "pytest",
                 str(probe),
                 "-q",
+                # The probe is synchronous; pytest-asyncio >= 1.4.1 emits a
+                # PytestDeprecationWarning (a UserWarning) from its own
+                # pytest_configure when asyncio_default_fixture_loop_scope is
+                # unset, which this filter turns into an INTERNALERROR before
+                # popoto runs. Keep the filter aimed at popoto's advisory.
+                "-p",
+                "no:asyncio",
                 "-W",
                 "error::UserWarning",
                 "-o",
