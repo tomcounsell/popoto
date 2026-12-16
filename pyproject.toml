@@ -218,6 +218,17 @@ select = ["E4", "E7", "E9", "F"]
 # (line_length 79 in [tool.isort]) and enabling it here would rewrite import
 # blocks across the package.
 
+# setuptools a second time, with the same floor as [build-system] requires.
+# Dependabot's uv updater treats a package declared only in [build-system] as
+# build-only and never touches uv.lock for it; with lockfile-only it then
+# changes no file and fails the whole job ("No files have changed!"), every run
+# since 2026-12-07. Listing it here too makes Dependabot update it in uv.lock.
+# PEP 735 groups never reach wheel or sdist metadata, and `uv sync` installs
+# only the `dev` group by default, so nothing a user or contributor installs
+# changes. tests/test_build_requires_locked.py keeps the two floors equal.
+[dependency-groups]
+build = ["setuptools>=83"]
+
 # The developer lock (uv.lock) covers Python 3.11+ only: the releases fixing
 # Pillow's and filelock's security advisories need 3.11. Published support is
 # unchanged (requires-python above); a 3.10 contributor installs from floors.

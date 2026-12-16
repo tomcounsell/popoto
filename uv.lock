@@ -3256,6 +3256,11 @@ voyage = [
     { name = "voyageai" },
 ]
 
+[package.dev-dependencies]
+build = [
+    { name = "setuptools" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=0.77.0" },
@@ -3295,6 +3300,9 @@ requires-dist = [
     { name = "voyageai", marker = "extra == 'voyage'", specifier = ">=0.3.0" },
 ]
 provides-extras = ["dataframe", "ulid", "ksuid", "embeddings", "voyage", "openai", "anthropic", "monitoring", "mcp", "postgres", "benchmark", "dev", "docs"]
+
+[package.metadata.requires-dev]
+build = [{ name = "setuptools", specifier = ">=83" }]
 
 [[package]]
 name = "propcache"

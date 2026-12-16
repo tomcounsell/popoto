@@ -38,6 +38,12 @@ updates:
     # still omit it; if Dependabot ever rejects the key, delete these two lines
     # rather than switching ecosystems.
     versioning-strategy: "lockfile-only"
+    # lockfile-only has one trap: a package declared only under
+    # [build-system] requires is treated as build-only, so Dependabot skips
+    # uv.lock for it and, with pyproject.toml frozen, changes no file and fails
+    # the job ("Error processing setuptools ... No files have changed!").
+    # setuptools is also in uv.lock (via torch), so pyproject.toml declares it a
+    # second time in the `build` dependency group; keep that group.
 
     open-pull-requests-limit: 3
     commit-message:
