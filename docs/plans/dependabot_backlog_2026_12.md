@@ -39,7 +39,7 @@ Finding: `dependencies:tomcounsell/popoto:config:dependabot-pr-backlog`.
 ## What will be built
 
 One commit on the task branch (based on GitHub main `3ccf0299`) that changes
-`uv.lock` and nothing else:
+`uv.lock` and nothing else, plus the test-id fix in step 3:
 
 1. From main's lock, pin-upgrade exactly #865's packages to #865's versions
    (`uv lock --upgrade-package voyageai==0.6.1 ...`; #865's head `456237af` fetched
@@ -52,6 +52,11 @@ One commit on the task branch (based on GitHub main `3ccf0299`) that changes
    it a separate change and not lock-only.
 2. Check that every package entry other than the four mypy ones and Pygments is
    identical to #865's lock.
+3. A second commit, in `tests/test_auditable_extraction.py` only: explicit
+   parametrize ids for `CANDIDATE_CORPUS`. pytest 9.2 replaces a long string's
+   auto-generated id with `text0`, so five node ids changed name between 9.1 and
+   9.2; the explicit ids reproduce the 9.1 names under both versions. It is needed
+   for the bump, so the change is lock-only apart from this test.
 
 The project lands lock-only fixes by merging the task branch. Once it is on main, #865
 and #855 are superseded like the rest.
@@ -76,8 +81,8 @@ revert is one commit.
 ## Tests
 
 1. `uv lock --check` under the local uv and under CI's `uvx uv@0.12.2`. The diff
-   against `3ccf0299` is `uv.lock` only, and moves only the packages above plus
-   Pygments.
+   against `3ccf0299` is `uv.lock` plus step 3's test file, and the lock moves only
+   the packages above plus Pygments.
 2. lock-check.yml's own steps: `uv sync --locked --all-extras --no-extra benchmark`,
    then `python scripts/check_lock_imports.py`.
 3. Beyond the import check, on the bumped packages most likely to break:
