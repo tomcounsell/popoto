@@ -271,6 +271,9 @@ requires-dist = [
 ]
 provides-extras = ["dataframe", "ulid", "ksuid", "embeddings", "voyage", "openai", "anthropic", "monitoring", "mcp", "postgres", "benchmark", "dev", "docs"]
 
+[package.metadata.requires-dev]
+build = [{ name = "setuptools", specifier = ">=83" }]
+
 [[package]]
 name = "popoto-kitchen"
 version = "0.1.0"
