@@ -57,6 +57,9 @@ CANDIDATE_CORPUS = [
     ("t1", "Short."),
     ("turn_with_underscores", "No entities here, just lowercase prose."),
 ]
+# Explicit ids: pytest 9.2 replaces a long string's auto-id with "text0", which
+# renamed the first case's node id between pytest versions.
+CANDIDATE_IDS = [f"{turn_id}-{text}" for turn_id, text in CANDIDATE_CORPUS]
 
 
 def make_candidate(text: str, candidate_id: str = "t-1:sent:0") -> Candidate:
@@ -420,7 +423,7 @@ class TestCandidateGeneration:
             assert candidate.generator_rule
             assert 0 <= candidate.start < candidate.end
 
-    @pytest.mark.parametrize("turn_id,text", CANDIDATE_CORPUS)
+    @pytest.mark.parametrize("turn_id,text", CANDIDATE_CORPUS, ids=CANDIDATE_IDS)
     def test_deterministic_across_repeated_calls(self, turn_id, text):
         first = generate_candidates(turn_id, text)
         second = generate_candidates(turn_id, text)
@@ -428,7 +431,7 @@ class TestCandidateGeneration:
 
         assert first == second == third
 
-    @pytest.mark.parametrize("turn_id,text", CANDIDATE_CORPUS)
+    @pytest.mark.parametrize("turn_id,text", CANDIDATE_CORPUS, ids=CANDIDATE_IDS)
     def test_spans_slice_back_to_the_source_text(self, turn_id, text):
         for candidate in generate_candidates(turn_id, text):
             assert text[candidate.start : candidate.end] == candidate.text
@@ -479,7 +482,7 @@ class TestCandidateGeneration:
     def test_empty_turn_yields_no_candidates(self, text):
         assert generate_candidates("turn-001", text) == []
 
-    @pytest.mark.parametrize("turn_id,text", CANDIDATE_CORPUS)
+    @pytest.mark.parametrize("turn_id,text", CANDIDATE_CORPUS, ids=CANDIDATE_IDS)
     def test_candidate_ids_are_unique_within_a_turn(self, turn_id, text):
         ids = [c.candidate_id for c in generate_candidates(turn_id, text)]
 
@@ -493,7 +496,7 @@ class TestCandidateGeneration:
         assert len(duplicates) == 2
         assert duplicates[0].candidate_id != duplicates[1].candidate_id
 
-    @pytest.mark.parametrize("turn_id,text", CANDIDATE_CORPUS)
+    @pytest.mark.parametrize("turn_id,text", CANDIDATE_CORPUS, ids=CANDIDATE_IDS)
     def test_candidate_id_format_is_turn_rule_ordinal(self, turn_id, text):
         for candidate in generate_candidates(turn_id, text):
             expected_prefix = f"{turn_id}:{candidate.generator_rule}:"
@@ -501,7 +504,7 @@ class TestCandidateGeneration:
             ordinal = candidate.candidate_id[len(expected_prefix) :]
             assert ordinal.isdigit()
 
-    @pytest.mark.parametrize("turn_id,text", CANDIDATE_CORPUS)
+    @pytest.mark.parametrize("turn_id,text", CANDIDATE_CORPUS, ids=CANDIDATE_IDS)
     def test_candidate_id_not_firewall_blocked(self, turn_id, text):
         # The journal scans every subject tag at write time, so a
         # high-entropy (hash/digest) candidate_id would make M3's own writes
