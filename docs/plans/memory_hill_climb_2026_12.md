@@ -37,8 +37,18 @@ tools/models to keep testing costs minimal." Builds on the gap report
   are not used for the scored runs: thousands of calls per run, rate limits, and a
   different model would break comparability. A local model may be used for free
   development smoke runs only, never for a reported number.
-- **Spend is measured, not estimated:** each call's OpenRouter `usage.cost` is summed into
-  the artifact, and the key's `usage` is read before and after each run. Expected total
+- **Provider pinned.** Every OpenRouter request sets `provider: {order: ["OpenAI"],
+  allow_fallbacks: false}`, so `openai/gpt-4o-mini` is always served by OpenAI, never
+  Azure or another upstream; the served provider is recorded per call in the artifact, and
+  a call served by anyone else is a judge error, not a score.
+- **Spend is measured, not estimated:** every request sets OpenRouter usage accounting
+  (`extra_body={"usage": {"include": True}}`), and each call's returned `usage.cost` is
+  summed into the artifact. A call whose response carries no cost is counted as *missing*
+  (`cost_missing_calls`), never as $0, and the artifact's total says how many calls it
+  lacks. The key's `/api/v1/key` `usage` is read before and after each run and the delta
+  recorded beside the summed cost; the two are reconciled in each step note, with the
+  caveat that anything else using the same key in the window inflates the delta (the
+  summed per-call cost is the figure reported; a gap over 10% is explained). Expected total
   under $10; hard cap **$20** for the whole task. Reaching $15 stops new full runs and
   the remaining steps are reported as not confirmed.
 - All runs: `POPOTO_BENCH_DB=15 REDIS_URL=redis://localhost:6379/15` set in the command
@@ -51,9 +61,25 @@ tools/models to keep testing costs minimal." Builds on the gap report
   --seed 0`), the question ids written to `tests/benchmarks/fixtures/hill_climb_subset.json`
   and reused by every step. Each step is iterated on the subset; a step that gains on the
   subset is confirmed on both full datasets before it lands.
+- **Noise floor, measured.** gpt-4o-mini at temperature 0 is not fully deterministic, so
+  sampling over questions is not the only noise. Step 0 runs the baseline **twice** on the
+  dev subset with identical code and records the re-run disagreement rate (share of
+  questions whose CORRECT/WRONG label flips) and the score difference, per benchmark and
+  per category. That re-run swing is the noise floor.
+- **Subset decision (whether to spend a full run).** A step goes to full-data confirmation
+  when its subset gain exceeds the re-run noise floor overall, **or** on the categories it
+  targets (step 1: LoCoMo temporal and single-hop, LME temporal and knowledge update;
+  step 4: temporal on both; step 5: LME multi-session, LoCoMo multi-hop and open-domain),
+  measured against that category's own re-run swing. LME's 150-question subset gives
+  roughly ±8pp overall, larger than steps 4–5's expected +4, so the per-category reading
+  is the main signal there. A step that is flat on the subset but positive on its targeted
+  categories, or plausibly positive from the failure analysis, is still confirmed on full
+  data while the budget allows; it is dropped on the subset only when its targeted
+  categories also fall or stay inside noise.
 - **Lands when** the full-dataset judged score rises on at least one benchmark by more than
-  its noise (paired comparison on the same questions; report the 95% interval) and falls on
-  neither beyond noise. A step that does not help is reported and dropped, not landed.
+  both its paired 95% interval (McNemar-style, same questions) and the measured re-run
+  noise floor, and falls on neither beyond them. A step that does not help is reported and
+  dropped, not landed.
 - **Each landed step is its own PR** (own branch, stacked on the previous one, pushed with
   `push_branch`), with tests, the docs it touches, and the subset + full scores and spend in
   its description. Each step's report labels where the gain comes from: **popoto** (the
@@ -75,27 +101,44 @@ tools/models to keep testing costs minimal." Builds on the gap report
   `estimate_cost` figures in the artifact with measured ones; the estimator stays for
   `--dry-run`).
 - Subset fixture and a `--subset hill_climb` flag that restricts a run to it.
-- Re-measure the baseline on the subset and the full datasets: main as-is (bare), lexical.
+- Re-measure the baseline: main as-is (bare), lexical, twice on the subset (the noise
+  floor above), once on each full dataset.
   Expect about 45% LoCoMo / 55% LME; a gap beyond noise from the gap report is explained
   before going on.
 
 ### 1. Speaker and event time on memories (popoto)
 
 - `DefaultMemory` gains two optional fields: `speaker` (string, default empty) and
-  `occurred_at` (event time, datetime/epoch, default unset), distinct from the decay
+  `occurred_at` (event time, aware-UTC datetime, default unset), distinct from the decay
   clock. Existing records load with the defaults.
-- `ContextAssembler`'s `content` format renders a record that carries them as
-  `[2023-05-08] Alex: text` (date only when set, speaker only when set); records
-  without them render exactly as today (byte-identical; existing tests hold). The other
-  formats already serialize every field.
-- `assemble()` accepts an optional `now`/current date and states it at the top of the
-  context when given, so relative dates in memories ("last Saturday") can be resolved.
-- Harness: the external model classes gain the same two fields, ingest sets them from the
-  dataset (LoCoMo `session_N_date_time` and speaker; LongMemEval session dates and role),
-  and the generator receives the assembler's formatted context instead of bare
-  `content` strings, plus LongMemEval's `question_date`. Passing the question date is a
-  harness gain and is reported separately in the step note (measure with and without on
-  the subset).
+- **Rendering is keyed explicitly, never by field name alone.** The benchmark never stores
+  `DefaultMemory` (it builds its own per-item classes in `external_base.py`), and a user's
+  model may already have a field called `speaker` or a string `occurred_at`. So the
+  `content` formatter renders a speaker or a date only when told which fields hold them:
+  `ContextAssembler(speaker_field=..., time_field=...)` kwargs, defaulting to the model
+  class's declared `_memory_speaker_field` / `_memory_time_field` attributes, which
+  `DefaultMemory` sets to `"speaker"` / `"occurred_at"` and no other model has. A record
+  rendered with them reads `[2023-05-08] Alex: text` (date only when set, speaker only
+  when set). A model that declares neither renders exactly as today, byte-identical, even
+  if it has fields of those names. The other formats already serialize every field and do
+  not change.
+- `assemble()` accepts an optional `now` (aware datetime) and states the current date at
+  the top of the context only when given, so relative dates in memories can be resolved.
+- Harness (not popoto): the external model classes gain `speaker` and `occurred_at` plus
+  the two declaration attributes; ingest sets them from the dataset; the generator
+  receives the assembler's `content`-formatted context instead of bare `record.content`
+  strings (`external_base.py:854` changes to collect the formatted slices).
+  - **LoCoMo dates:** `datasets/locomo.py` drops `session_N_date_time` today. A parser for
+    its strings (`"1:56 pm on 8 May, 2023"`) is added there, harness code, producing aware
+    UTC (the dataset gives no zone; UTC is the stated choice), attached to each turn as
+    `session_date`. Unparseable dates leave the field unset and are counted.
+  - **LongMemEval dates:** already parsed (`_parse_session_date`); the role (user /
+    assistant) becomes the speaker.
+  - **`now`:** LongMemEval passes `question_date`. LoCoMo has no question date and passes
+    **no** `now` (no header): its questions ask when things happened, which the memory
+    dates answer, and inventing a "today" from the last session would be harness tuning.
+    Passing LME's question date is a harness gain, measured with and without on the
+    subset and reported separately in the step note.
 - Expected: about +15 LoCoMo, +8 LME (measured by the wrapper in the gap report).
 
 ### 2. Reference answer prompt (harness, plus docs for users)
@@ -119,6 +162,11 @@ tools/models to keep testing costs minimal." Builds on the gap report
 
 ### 4. Time-aware retrieval (popoto)
 
+- Relative phrases need a `now`: with LoCoMo passing none (step 1), only absolute phrases
+  ("in May 2023") can filter there; relative ones are ignored, never resolved against an
+  invented date. Any LME gain that depends on `question_date` as `now` is labelled harness
+  in the step note, as in step 1.
+
 - When the query names a time ("last week", "in May", "before the move", "how many days
   between"), `ContextAssembler` boosts or filters records by `occurred_at` relative to
   the given `now`, and orders the assembled context chronologically when `occurred_at`
@@ -135,13 +183,28 @@ tools/models to keep testing costs minimal." Builds on the gap report
      one session cannot crowd out others (MMR-style, over a `thread` / session key the
      record carries, opt-in field on `DefaultMemory` alongside step 1's);
   b) **neighbour expansion**: include the adjacent turn(s) of a retrieved turn within the
-     token budget, so an answer split over a question/answer pair is not cut in half;
+     token budget, so an answer split over a question/answer pair is not cut in half.
+     "Adjacent" is defined only by explicit fields: `ContextAssembler(thread_field=...,
+     order_field=...)`. Neighbours are records with the same agent partition and the same
+     thread value whose order value is the next lower / higher. `DefaultMemory` gains an
+     optional `thread` string and uses `occurred_at` as its order field (a per-message
+     timestamp in normal use). The harness model, whose `turn_id` is an `AutoKeyField`
+     and whose turns share one session date, carries its own `session_id` and integer
+     `turn_index` fields and names them. With no thread/order field declared, or a record
+     missing either value, no expansion happens;
   plus a measured look at the default budget (20 items, ≈780 tokens against a 26k full
   context) and whether a token-budgeted larger k helps; the default changes only if it
   helps both benchmarks within noise on cost.
 - Expected: LME multi-session +5–10, LoCoMo multi-hop/open-domain +4–7.
 
 ### 6. Cross-session consolidation (popoto), shaped spike with a cost cap
+
+- **Reordered from the gap report's list** (it was item 4, ahead of time-aware retrieval
+  and recall). Tom said to work down that list; this plan moves it last because it is the
+  one step whose ingest costs real money (≈ $9 for one full LME pass against a ≈ $1
+  climb per other step) and whose design benefits from steps 1 and 4 being in place
+  (consolidated facts need speakers and dates). Every step note and the final delivery
+  name this reordering and the reason.
 
 - The largest gap (multi-session aggregation, preference), and the core of Hindsight's
   and Zep's design. Appetite: what is left of the task after steps 0–5, and at most $8 of
@@ -170,12 +233,21 @@ default-preserving, so stored data is not migrated.
 
 ## Tests that show it works
 
-- Step 0: OpenRouter path selected when the key is set, OpenAI otherwise; model id and
-  judge prompt SHA unchanged (existing pins still pass); usage/cost summed into the
-  artifact from a fake client; subset flag restricts to exactly the fixture ids and is
+- Step 0: OpenRouter path selected when the key is set, OpenAI otherwise; requests carry
+  the provider pin (`order=["OpenAI"]`, `allow_fallbacks=false`) and usage accounting;
+  served provider recorded per call, and a non-OpenAI provider becomes a judge error;
+  model id and judge prompt SHA unchanged (existing pins still pass); usage/cost summed
+  into the artifact from a fake client, and a response without cost is counted in
+  `cost_missing_calls`, never added as 0; re-run disagreement computed correctly from two
+  fake artifacts; subset flag restricts to exactly the fixture ids and is
   stable across runs; DB binding stays on 15.
 - Step 1: a record saved *before* the new fields existed loads with empty speaker / unset
-  `occurred_at`; `content` format byte-identical for records without them; renders date
+  `occurred_at`; `content` format byte-identical for records without them; **a
+  non-`DefaultMemory` model that already has its own `speaker` field and a string
+  `occurred_at` renders byte-identical to today** unless the assembler is told those
+  fields; explicit kwargs override the class declaration; LoCoMo date parser on the
+  fixture dialogue's strings (`"1:56 pm on 8 May, 2023"` → aware UTC), and an
+  unparseable string leaves the date unset and is counted; LoCoMo runs pass no `now`; renders date
   only, speaker only, both; timezone handling of `occurred_at` (aware UTC, as the
   datetime field rules say); `now` header present only when passed; another agent's
   records never appear; eviction and decay unaffected by the new fields. Harness ingest
@@ -188,7 +260,9 @@ default-preserving, so stored data is not migrated.
   "N days ago", unparseable → no filter); records without `occurred_at` are never
   dropped by a time filter; chronological ordering only when every record has a time.
 - Step 5: per-session cap holds and back-fills when sessions run out; neighbour expansion
-  respects the token budget and agent isolation; defaults unchanged unless the step
+  respects the token budget; an adjacent-order record belonging to another agent, or to
+  another thread of the same agent, is never pulled in; a record missing its thread or
+  order value, or a model declaring neither field, gets no expansion; defaults unchanged unless the step
   changes them on evidence.
 - Step 6: consolidated records carry source attribution and dates; raw turns untouched;
   re-running consolidation is idempotent.
@@ -198,8 +272,9 @@ default-preserving, so stored data is not migrated.
 ## Reporting
 
 After each landed step, a short note for the chat: subset and full scores on both
-benchmarks (with intervals), the source of the gain (popoto / harness), the step's spend
-and the running total. The final delivery carries the table of all steps and the total
+benchmarks (with the paired interval and the re-run noise floor), the source of the gain
+(popoto / harness), the step's measured spend and the running total, and, while it
+applies, that consolidation was moved last and why. The final delivery carries the table of all steps and the total
 spend from OpenRouter's key usage; a PDF only if it runs long.
 
 ## Loops
