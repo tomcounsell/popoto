@@ -59,6 +59,12 @@ Field choices and why:
     default; ``ContextAssembler(neighbours=N)`` uses it to add the messages
     around a match (ordered by ``occurred_at``). Indexed so a thread can be
     read back without a scan.
+``memory_kind`` (StringField, default ``"turn"``)
+    ``"turn"`` for a remembered message, ``"fact"`` for a record written by
+    :func:`popoto.recipes.consolidation.consolidate_thread`. ``ContextAssembler``
+    marks facts in the ``"content"`` format (``(fact) text``).
+``derived_from`` (ListField, default empty)
+    For a fact, the keys of the turns it was consolidated from.
 
 ``NeverRecordMixin``
     The never-record firewall (#561). Included where ``WriteFilterMixin``
@@ -114,6 +120,7 @@ from ..fields.shortcuts import (
     FloatField,
     IndexedField,
     KeyField,
+    ListField,
     StringField,
 )
 from ..models.base import Model
@@ -179,6 +186,8 @@ class DefaultMemory(NeverRecordMixin, AccessTrackerMixin, Model):
     speaker = StringField(null=True, default=None)
     occurred_at = DatetimeField(null=True, default=None)
     thread = IndexedField(null=True, default=None)
+    memory_kind = StringField(default="turn")
+    derived_from = ListField(default=list)
 
     #: Fields ``ContextAssembler`` renders before the text in its
     #: ``"content"`` output (``- [2023-05-08 Mon] Alex: text``), and the
@@ -189,6 +198,10 @@ class DefaultMemory(NeverRecordMixin, AccessTrackerMixin, Model):
     _memory_time_field = "occurred_at"
     _memory_thread_field = "thread"
     _memory_order_field = "occurred_at"
+    #: The kind and source-turn fields consolidation writes and the assembler
+    #: reads (see ``popoto.recipes.consolidation``).
+    _memory_kind_field = "memory_kind"
+    _memory_sources_field = "derived_from"
 
     #: Cap on records per ``agent_id``. See ``Defaults`` for the rationale.
     _max_records_per_agent = Defaults.DEFAULT_MEMORY_MAX_RECORDS_PER_AGENT

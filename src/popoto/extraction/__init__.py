@@ -100,6 +100,16 @@ class ExtractedFact:
             stated assumptions the resolution stage made, or ``None``
             when none were made or resolution never ran (M4, #563). The
             full detail lives in the ``ResolutionRecord`` sidecar.
+        kind: What sort of fact it is (``fact``, ``preference``,
+            ``event``, ``plan``), or ``None`` when the provider gives none.
+        occurred_at: When the fact happened, as the provider wrote it
+            (``YYYY-MM-DD`` when known), or ``None``.
+        source_indices: Which numbered lines of the input the fact came
+            from (1-based), for providers that read a numbered thread
+            (:mod:`popoto.recipes.consolidation`); empty otherwise.
+
+    The three fields after ``assumption`` are set only by thread
+    consolidation and default to empty, like the eight above.
 
     The eight fields above ``text``/``entities``/``importance``/
     ``confidence`` are populated only by the auditable extraction path
@@ -119,6 +129,9 @@ class ExtractedFact:
     verbatim: Optional[str] = None
     resolution_status: Optional[str] = None
     assumption: Optional[str] = None
+    kind: Optional[str] = None
+    occurred_at: Optional[str] = None
+    source_indices: List[int] = field(default_factory=list)
 
 
 class AbstractExtractionProvider(ABC):
