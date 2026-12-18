@@ -257,3 +257,53 @@ model comparison, the table of all steps (landed and removed), and total spend.
 Critique: 1 (the model reading, the capability bar and the method decide which
 numbers Tom sees). Review: 1 (schema additions to `DefaultMemory` and a new
 public recipe).
+
+## Outcome (2026-12-19)
+
+Full datasets, `muse-ember-1.1` answer + judge (OpenRouter, pinned to Meta,
+reasoning `minimal`), Mem0 judge prompt, lexical, 20 turns, `neighbours=1`.
+Artifacts in `tests/benchmarks/results/external/hill_climb_2026_12_round2/`.
+
+**Models.** No OpenRouter model is named "muse-contributor". The one
+contributor-tier model, `upstage/solar-pro-4-contributor`, is refused for this
+key ("0 endpoints ... matching your guardrail restrictions and data policy":
+the account does not allow providers that train on prompts), so the pair is
+Meta's cheapest Muse model, `muse-ember-1.1`. Reasoning cannot be switched off
+on it; `minimal` is pinned. Capability test: as judge it agrees with
+gpt-4o-mini on 93.6% (LoCoMo) / 94.8% (LME) of round 1's final labels, stricter
+by 4.4 / 1.2 points, disagreements read by hand are mostly partial lists marked
+WRONG, no parse failures; as answer model it scores 79.5 / 84.0 on the subset
+against gpt-4o-mini's answers' 75.2 / 72.7 under the same judge. Both roles
+pass; the pair is fixed for the round.
+
+| Step | LoCoMo | LME-S | Landed |
+|---|---:|---:|---|
+| round 1 final on gpt-4o-mini (reference) | 78.6 | 75.0 | — |
+| 0 round 1 final on muse-ember-1.1 (re-baseline) | 79.7 | 83.8 | harness (step 0) |
+| 1 consolidation, a matched fact brings in its source turns | **81.8** (+2.0 [0.4, 3.6]) | **84.8** (+1.0 [-1.2, 3.2]) | yes |
+| 1 arm: fact text shown in place of turns | subset -2.5 | subset +2.0 | no, removed |
+| 2 days-before-now beside each dated memory | — | subset +0.7, temporal flat | no, removed |
+| 3 40 turns instead of 20 (harness) | subset +1.8 | subset 0.0 | no |
+
+Noise floor (two identical subset runs): LoCoMo 4.3% flips, 0.7 points;
+LME 2.0% flips, 2.0 points.
+
+**Departures from this plan, as built:**
+
+- Facts carry **no thread value**; they keep `occurred_at` (their date). For
+  `DefaultMemory` the order field is `occurred_at`, so "no order value" was
+  never satisfiable; with no thread a fact is neither a neighbour nor an
+  anchor, which is what the tests assert (critique 2).
+- Turn order: by the order field, ties by record key; turns with no order
+  value are included after the ordered ones (critique 2), tested.
+- The assembler option `derived` was measured and then removed: "show" lost,
+  so substituting source turns is the only behaviour, with no option and no
+  `(fact)` marker. Arm (c), facts only, was not run.
+- `ChatExtractionProvider` reads JSON Lines and comma-separated objects as well
+  as a list: on the first LME smoke run 51 of 85 replies were not a bare list.
+- Cost: the LME estimate was low. LME-S has 23,443 distinct sessions (not
+  ~6,600 + a few thousand), and consolidation cost about $12.2 of the $15.37
+  total. The full LME confirmation started at $5.8 spent, under the $15 line;
+  the run ended the round at $15.4 on the key, so no further full runs.
+- No stacked step branches: steps 2 and 3 did not help, so the only PR is
+  step 0 + step 1.
