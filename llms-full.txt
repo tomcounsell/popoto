@@ -9111,10 +9111,69 @@ assembler = ContextAssembler(
 
 [`SubconsciousMemory`](../guides/subconscious-memory-recipe.md) defaults to `"content"`; `ContextAssembler` keeps `"structured"` so existing call sites are untouched.
 
+#### Who said it and when (`speaker_field`, `time_field`, `now`)
+
+A memory taken from a conversation is often unanswerable without its speaker and date: "I adopted a puppy last Saturday" says neither who nor when. `DefaultMemory` has two optional fields for them, `speaker` and `occurred_at` (when the event happened, distinct from the `relevance` decay clock), and `"content"` renders whichever a record holds before its text:
+
+```
+- [2023-05-08 Mon] Alex: I adopted a puppy last Saturday
+- Sam: Congrats!
+- a memory with neither field set renders exactly as before
+```
+
+Rendering is opt-in by declaration, never inferred from field names: `DefaultMemory` declares `_memory_speaker_field = "speaker"` and `_memory_time_field = "occurred_at"`, and any other model renders them only when it declares the same attributes or passes `speaker_field=` / `time_field=` to the constructor. A model that merely has its own `speaker` field renders as it always did. `occurred_at` should be an aware UTC datetime; the date is rendered in UTC with its weekday, so "last Saturday" can be resolved against it. A naive datetime is rendered as given; epoch seconds and `date`s are accepted; any other value renders as its string.
+
+`assemble(..., now=datetime.now(timezone.utc))` opens the `"content"` block with `Current date: 2026-12-18 Fri`, so the model can turn "three weeks ago" into a date. It is ignored by the other formats, which downstream code may parse. Passing `now` makes the rendered block change once a day; leave it out when [replay stability](prompt-cache-efficiency.md#4-the-injected-block-is-a-pure-function-of-query-and-store) matters more.
+
+Measured on LoCoMo and LongMemEval-S (judged answer accuracy, `gpt-4o-mini`), storing speakers and dates and rendering them this way is the largest single gain popoto's memory has shown on those benchmarks; see [Benchmarks](../benchmarks.md).
+
 !!! tip "`\"content\"` is also the replay-stable choice"
     The other three formats serialize every non-null field, which on a memory model means decay scores, confidence, and access counts — values that change between turns. The same query then renders different bytes on a retry, fork, or resume, and a prompt cache keyed on an exact prefix treats that as a miss.
 
     `"content"` carries no scores, so the block is stable under replay. Ranking may still depend on wall clock; what must not vary is the rendered text. See [Prompt Cache Efficiency](prompt-cache-efficiency.md#4-the-injected-block-is-a-pure-function-of-query-and-store).
+
+#### The turns around a match (`neighbours`)
+
+In a conversation the line that matches a question's words is often not the line that answers it: "What did you paint last weekend?" matches a question about painting, and the answer is the reply, "A sunset over the lake." `neighbours=N` adds up to `N` records either side of each selected record in its thread, rendered next to it in thread order:
+
+```python
+assembler = ContextAssembler(
+    model_class=DefaultMemory,
+    score_weights={"relevance": 1.0},
+    output_format="content",
+    neighbours=1,
+)
+```
+
+A thread is the records sharing a `thread_field` value in the same partition (`agent_id`), ordered by `order_field`. `DefaultMemory` declares `thread` (an `IndexedField`, so a thread reads back without a scan) and orders by `occurred_at`; set both when you save conversational memories. A record missing either value gets no neighbours, other agents' and other threads' records are never pulled in, records excluded by validity or `exclude_keys` stay excluded, neighbours outside the `tags` scope or denied by `record_gate` (which denies on error) are left out, and with `max_tokens` a neighbour is added only while it fits. Neighbours follow the ranked records in `AssemblyResult.records`; they are context for a match, not matches. Off by default, because it multiplies the context: `neighbours=1` turns 20 selected turns into about 50.
+
+Each `assemble()` reads every record of each thread a selected record belongs to, once per thread. That is cheap for conversations of a few hundred messages; a store that keeps one very long conversation under a single thread value pays that read on every call, so split long conversations into threads (a session, a day) before turning `neighbours` on.
+
+On LoCoMo, `neighbours=1` lifted judged accuracy more than handing the model the same number of extra top-ranked turns did; see [Benchmarks](../benchmarks.md).
+
+#### Answering from the assembled context
+
+How the model is told to use the memories matters as much as which memories it gets. In popoto's judged benchmark runs the most common wrong answer was a refusal ("I don't have that information") with the evidence sitting in the context, because the answer had to be put together from more than one memory or a relative date had to be resolved. This is the prompt the benchmark harness uses, and a reasonable starting point for your own; `{context}` is `result.formatted` from a `"content"` assembly:
+
+```text
+You are answering a question from memories of past conversations. Each memory may begin with the date it happened, in brackets, and the name of who said it. The memories may begin with the current date.
+
+Memories:
+{context}
+
+Question: {question}
+
+How to answer:
+- Use only the memories as your source of facts.
+- Attribute facts to the right person: "I" in a memory is that memory's speaker. When the question says "I" or "my", it means the user asking.
+- Resolve relative times ("yesterday", "last week", "next month") against the date of the memory they appear in, and answer with the resulting date or period. Work out durations and "how long ago" from the dates given.
+- If the answer is spread over several memories, combine all of them: list, count, add up or compare across them, counting each thing once.
+- If memories disagree, the most recent one is current, unless the question asks about an earlier time.
+- If the question asks what someone would like, prefer or do, infer it from what the memories show about them.
+- Answer concisely. Say you do not have the information only if no memory is relevant to the question.
+```
+
+On LoCoMo it lifted judged accuracy by about 12 points over a minimal "answer only from these memories, or say you don't know" prompt, with the same retrieved memories (`gpt-4o-mini`; see [Benchmarks](../benchmarks.md)). That gain belongs to the prompt, not to retrieval.
 
 ### Injection suppression: `exclude_keys`
 
@@ -13446,6 +13505,14 @@ python -m tests.benchmarks.run_external \
 | `--error-threshold FLOAT` | 0.10 | Exit 1 if retrieval error rate exceeds this fraction |
 | `--judged` | off | Run the end-to-end judged-answer stage (retrieve → generate → LLM-judge). Requires `OPENAI_API_KEY`; skips gracefully without one. `lexical`/`hybrid` only. See [Judged-Answer Accuracy](#judged-answer-accuracy-tier-5). |
 | `--judge-error-threshold FLOAT` | 0.25 | With `--judged`, exit 1 if the judge-error (API failure) rate exceeds this fraction. Independent of `--error-threshold`. |
+| `--subset FILE` | none | Run only the question ids the file lists for this dataset (`tests/benchmarks/fixtures/hill_climb_subset.json`: 400 scored LoCoMo, 150 LongMemEval-S, stratified, seed 0). Overrides `--limit`/`--sample`. |
+| `--judge-workers N` | 1 | With `--judged`, overlap N generate+judge calls. Retrieval stays serial; scores do not change. |
+| `--memory-metadata ARM` | `speaker-time` | `speaker-time` stores each turn's speaker and session date and gives the answer model popoto's `"content"` rendering of them; `none` is the earlier bare-text arm. |
+| `--no-now` | off | Do not pass LongMemEval-S's question date as `assemble(now=...)`. LoCoMo never has one. |
+| `--answer-prompt NAME` | `reference` | `reference` (how to use dates, speakers, several memories) or `minimal` (the #458 prompt, byte for byte). The judge is the same for both. |
+| `--max-items N` | 20 | Records selected for the answer model (harness setting). |
+| `--neighbours N` | 0 | `ContextAssembler(neighbours=N)`: add N turns either side of each selected turn in its session. |
+| `--official-judge` | off | With `--judged` on `longmemeval-s`, also grade with LongMemEval's official per-type judge (`gpt-4o-2024-08-06`), reported in `judged.official` beside the headline. |
 | `--supersession ARM` | `none` | Supersession producer arm (#692). `none` is byte-identical to the committed baseline — no `ValidityField`, no protocol call. `content-identity` declares a `ValidityField` and routes every write through a label-blind `identity_of()` / `save_and_supersede()` pair. Non-`none` arms write `{slug}_{date}[_mode]_sup-{arm}[_nogate][_judged].{json,md}`, so they never overwrite a baseline artifact. See [Validity gating (V0)](#validity-gating-v0-three-arm-longmemeval-s-study). |
 | `--no-validity-gating` | off | With `--supersession content-identity`, disable read-time gating (`Defaults.VALIDITY_GATING_ENABLED = False`) so superseded records are still written and closed but never excluded from retrieval. No effect with `--supersession none`. |
 
@@ -14065,6 +14132,11 @@ failure.
 
 **API key + cost.** Generation and judging call the OpenAI API, so `--judged`
 needs `OPENAI_API_KEY` and the `[openai]` extra (`pip install -e ".[openai]"`).
+With `OPENROUTER_API_KEY` set the same pinned models are called through
+OpenRouter instead, with the provider pinned to OpenAI (fallbacks off, so a
+re-routed call can never change the deployment behind a score) and each call's
+reported cost summed into the artifact's `judge_usage` block; a call that
+reports no cost is counted in `cost_missing_calls`, never as zero.
 Without them the stage **skips gracefully** (prints a cost estimate and exits 0,
 the same posture as hybrid's model download). Each item costs ~2 `gpt-4o-mini`
 calls (~$0.0004/item under the harness's documented token assumptions); a full
@@ -14098,7 +14170,74 @@ Vector mode (`--retrieval-mode vector`) is **not** supported with `--judged` (th
 diagnostic vector path returns no memory text to answer from) and is rejected up
 front.
 
-#### Popoto's judged accuracy: 0.36
+#### Judged accuracy on the full datasets (December 2026)
+
+| Step | LoCoMo (1,540 scored) | LongMemEval-S (500) | Gain from |
+|---|---:|---:|---|
+| 0. Bare turn text, minimal answer prompt | 45.5 | 55.2 | — |
+| 1. + speaker and date on each memory | 56.6 | 62.4 | popoto rendering + harness ingest |
+| 2. + reference answer prompt | 67.9 | 72.2 | harness (prompt) |
+| 5. + `neighbours=1` | **78.6** | **75.0** | popoto |
+| LongMemEval's official judge, step-5 answers | — | 73.8 | (judge, not a step) |
+
+Artifacts: `tests/benchmarks/results/external/hill_climb_2026_12/`, one file
+per step (`<dataset>_full_<step>_*.json`); the official-judge row is read from
+`judged.official` in the LongMemEval step-5 file. They are slimmed with
+`python -m tests.benchmarks.hill_climb slim`, which drops only the
+per-question memory texts and assembled context (tens of MB per run); every
+label, generated answer, retrieval metric, judge identity and measured cost
+is kept, and `python -m tests.benchmarks.hill_climb compare A B` reproduces
+each interval below from them.
+
+All rows: `gpt-4o-mini` answers and judges (Mem0 judge prompt; the
+official-judge row is graded by `gpt-4o-2024-08-06` with LongMemEval's own
+templates), lexical
+retrieval, 20 selected turns, temperature 0, through OpenRouter with the
+provider pinned to OpenAI. Paired 95% intervals on each step's difference:
+
+| Step | LoCoMo | LongMemEval-S |
+|---|---|---|
+| 1 speaker + date | +11.2 [9.2, 13.2] | +7.2 [4.3, 10.1] |
+| 2 reference prompt | +11.3 [9.6, 13.0] | +9.8 [6.4, 13.2] |
+| 5 neighbours | +10.7 [8.7, 12.7] | +2.8 [0.0, 5.6] |
+
+Two identical runs disagree on 2.0% (LoCoMo) and 1.3% (LongMemEval) of labels
+(development subset). Measured model spend for the whole climb, development
+runs included: $6.87 summed from OpenRouter's per-call cost (0 calls without a
+reported cost), against a $6.95 move on the key over the same period.
+
+What each gain is:
+
+- **Speaker and date** (`DefaultMemory.speaker` / `occurred_at`, rendered by
+  the `"content"` format). The harness now stores data the datasets always
+  had and the earlier arm dropped, and on LongMemEval passes the question's
+  date as `assemble(now=...)`; on the development subset that date alone was
+  worth +4.7 of LongMemEval's gain. So this is popoto's rendering plus harness
+  ingest, not popoto alone. Temporal questions move most (LoCoMo 20 → 50,
+  LongMemEval 29 → 48).
+- **Reference answer prompt**: harness only; the same prompt is in
+  [ContextAssembler](features/context-assembler.md#answering-from-the-assembled-context).
+- **Neighbours**: at the same context size, plain top-50 retrieval scored 70.0
+  on the LoCoMo development subset against 79.2 for top-20 plus neighbours,
+  so most of the gain is the adjacent turns, not the larger budget.
+
+Tried and not kept (development subset,
+`tests/benchmarks/fixtures/hill_climb_subset.json`): a per-session cap on
+selected turns (LongMemEval -4.0), oldest-first rendering (LoCoMo -2.0), and
+preferring memories dated inside a time the question names (LongMemEval flat,
+temporal -7.5). Cross-session consolidation was not attempted; see
+`docs/plans/memory_hill_climb_2026_12.md`.
+
+```bash
+export OPENROUTER_API_KEY=...   # or OPENAI_API_KEY
+POPOTO_BENCH_DB=15 REDIS_URL=redis://localhost:6379/15 \
+  python -m tests.benchmarks.run_external --dataset locomo --judged \
+  --judge-workers 8 --neighbours 1
+# step 0: --memory-metadata none --answer-prompt minimal
+# step 1: --answer-prompt minimal;  step 2: no extra flags
+```
+
+#### Earlier result: judged accuracy 0.36 on a two-dialogue subset
 
 **LoCoMo, lexical retrieval, judged answer accuracy: 0.3636.** Scored items
 n=77 (100 questions sampled, 23 adversarial items excluded because the Mem0/GAM

@@ -3681,6 +3681,46 @@ included in the JSON report for reproducibility.</p>
 <td>With <code>--judged</code>, exit 1 if the judge-error (API failure) rate exceeds this fraction. Independent of <code>--error-threshold</code>.</td>
 </tr>
 <tr>
+<td><code>--subset FILE</code></td>
+<td>none</td>
+<td>Run only the question ids the file lists for this dataset (<code>tests/benchmarks/fixtures/hill_climb_subset.json</code>: 400 scored LoCoMo, 150 LongMemEval-S, stratified, seed 0). Overrides <code>--limit</code>/<code>--sample</code>.</td>
+</tr>
+<tr>
+<td><code>--judge-workers N</code></td>
+<td>1</td>
+<td>With <code>--judged</code>, overlap N generate+judge calls. Retrieval stays serial; scores do not change.</td>
+</tr>
+<tr>
+<td><code>--memory-metadata ARM</code></td>
+<td><code>speaker-time</code></td>
+<td><code>speaker-time</code> stores each turn's speaker and session date and gives the answer model popoto's <code>"content"</code> rendering of them; <code>none</code> is the earlier bare-text arm.</td>
+</tr>
+<tr>
+<td><code>--no-now</code></td>
+<td>off</td>
+<td>Do not pass LongMemEval-S's question date as <code>assemble(now=...)</code>. LoCoMo never has one.</td>
+</tr>
+<tr>
+<td><code>--answer-prompt NAME</code></td>
+<td><code>reference</code></td>
+<td><code>reference</code> (how to use dates, speakers, several memories) or <code>minimal</code> (the #458 prompt, byte for byte). The judge is the same for both.</td>
+</tr>
+<tr>
+<td><code>--max-items N</code></td>
+<td>20</td>
+<td>Records selected for the answer model (harness setting).</td>
+</tr>
+<tr>
+<td><code>--neighbours N</code></td>
+<td>0</td>
+<td><code>ContextAssembler(neighbours=N)</code>: add N turns either side of each selected turn in its session.</td>
+</tr>
+<tr>
+<td><code>--official-judge</code></td>
+<td>off</td>
+<td>With <code>--judged</code> on <code>longmemeval-s</code>, also grade with LongMemEval's official per-type judge (<code>gpt-4o-2024-08-06</code>), reported in <code>judged.official</code> beside the headline.</td>
+</tr>
+<tr>
 <td><code>--supersession ARM</code></td>
 <td><code>none</code></td>
 <td>Supersession producer arm (#692). <code>none</code> is byte-identical to the committed baseline — no <code>ValidityField</code>, no protocol call. <code>content-identity</code> declares a <code>ValidityField</code> and routes every write through a label-blind <code>identity_of()</code> / <code>save_and_supersede()</code> pair. Non-<code>none</code> arms write <code>{slug}_{date}[_mode]_sup-{arm}[_nogate][_judged].{json,md}</code>, so they never overwrite a baseline artifact. See <a href="#validity-gating-v0-three-arm-longmemeval-s-study">Validity gating (V0)</a>.</td>
@@ -4655,6 +4695,11 @@ in <code>tests/benchmarks/judge.py</code> and guarded by tests, so a silent swap
 failure.</p>
 <p><strong>API key + cost.</strong> Generation and judging call the OpenAI API, so <code>--judged</code>
 needs <code>OPENAI_API_KEY</code> and the <code>[openai]</code> extra (<code>pip install -e ".[openai]"</code>).
+With <code>OPENROUTER_API_KEY</code> set the same pinned models are called through
+OpenRouter instead, with the provider pinned to OpenAI (fallbacks off, so a
+re-routed call can never change the deployment behind a score) and each call's
+reported cost summed into the artifact's <code>judge_usage</code> block; a call that
+reports no cost is counted in <code>cost_missing_calls</code>, never as zero.
 Without them the stage <strong>skips gracefully</strong> (prints a cost estimate and exits 0,
 the same posture as hybrid's model download). Each item costs ~2 <code>gpt-4o-mini</code>
 calls (~$0.0004/item under the harness's documented token assumptions); a full
@@ -4683,7 +4728,121 @@ status and the run continues rather than aborting a paid run.</p>
 <p>Vector mode (<code>--retrieval-mode vector</code>) is <strong>not</strong> supported with <code>--judged</code> (the
 diagnostic vector path returns no memory text to answer from) and is rejected up
 front.</p>
-<h4 id="popotos-judged-accuracy-036">Popoto's judged accuracy: 0.36<a class="headerlink" href="#popotos-judged-accuracy-036" title="Permanent link">&para;</a></h4>
+<h4 id="judged-accuracy-on-the-full-datasets-december-2026">Judged accuracy on the full datasets (December 2026)<a class="headerlink" href="#judged-accuracy-on-the-full-datasets-december-2026" title="Permanent link">&para;</a></h4>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th style="text-align: right;">LoCoMo (1,540 scored)</th>
+<th style="text-align: right;">LongMemEval-S (500)</th>
+<th>Gain from</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0. Bare turn text, minimal answer prompt</td>
+<td style="text-align: right;">45.5</td>
+<td style="text-align: right;">55.2</td>
+<td>—</td>
+</tr>
+<tr>
+<td>1. + speaker and date on each memory</td>
+<td style="text-align: right;">56.6</td>
+<td style="text-align: right;">62.4</td>
+<td>popoto rendering + harness ingest</td>
+</tr>
+<tr>
+<td>2. + reference answer prompt</td>
+<td style="text-align: right;">67.9</td>
+<td style="text-align: right;">72.2</td>
+<td>harness (prompt)</td>
+</tr>
+<tr>
+<td>5. + <code>neighbours=1</code></td>
+<td style="text-align: right;"><strong>78.6</strong></td>
+<td style="text-align: right;"><strong>75.0</strong></td>
+<td>popoto</td>
+</tr>
+<tr>
+<td>LongMemEval's official judge, step-5 answers</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">73.8</td>
+<td>(judge, not a step)</td>
+</tr>
+</tbody>
+</table>
+<p>Artifacts: <code>tests/benchmarks/results/external/hill_climb_2026_12/</code>, one file
+per step (<code>&lt;dataset&gt;_full_&lt;step&gt;_*.json</code>); the official-judge row is read from
+<code>judged.official</code> in the LongMemEval step-5 file. They are slimmed with
+<code>python -m tests.benchmarks.hill_climb slim</code>, which drops only the
+per-question memory texts and assembled context (tens of MB per run); every
+label, generated answer, retrieval metric, judge identity and measured cost
+is kept, and <code>python -m tests.benchmarks.hill_climb compare A B</code> reproduces
+each interval below from them.</p>
+<p>All rows: <code>gpt-4o-mini</code> answers and judges (Mem0 judge prompt; the
+official-judge row is graded by <code>gpt-4o-2024-08-06</code> with LongMemEval's own
+templates), lexical
+retrieval, 20 selected turns, temperature 0, through OpenRouter with the
+provider pinned to OpenAI. Paired 95% intervals on each step's difference:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>LoCoMo</th>
+<th>LongMemEval-S</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 speaker + date</td>
+<td>+11.2 [9.2, 13.2]</td>
+<td>+7.2 [4.3, 10.1]</td>
+</tr>
+<tr>
+<td>2 reference prompt</td>
+<td>+11.3 [9.6, 13.0]</td>
+<td>+9.8 [6.4, 13.2]</td>
+</tr>
+<tr>
+<td>5 neighbours</td>
+<td>+10.7 [8.7, 12.7]</td>
+<td>+2.8 [0.0, 5.6]</td>
+</tr>
+</tbody>
+</table>
+<p>Two identical runs disagree on 2.0% (LoCoMo) and 1.3% (LongMemEval) of labels
+(development subset). Measured model spend for the whole climb, development
+runs included: $6.87 summed from OpenRouter's per-call cost (0 calls without a
+reported cost), against a $6.95 move on the key over the same period.</p>
+<p>What each gain is:</p>
+<ul>
+<li><strong>Speaker and date</strong> (<code>DefaultMemory.speaker</code> / <code>occurred_at</code>, rendered by
+  the <code>"content"</code> format). The harness now stores data the datasets always
+  had and the earlier arm dropped, and on LongMemEval passes the question's
+  date as <code>assemble(now=...)</code>; on the development subset that date alone was
+  worth +4.7 of LongMemEval's gain. So this is popoto's rendering plus harness
+  ingest, not popoto alone. Temporal questions move most (LoCoMo 20 → 50,
+  LongMemEval 29 → 48).</li>
+<li><strong>Reference answer prompt</strong>: harness only; the same prompt is in
+  <a href="../features/context-assembler/#answering-from-the-assembled-context">ContextAssembler</a>.</li>
+<li><strong>Neighbours</strong>: at the same context size, plain top-50 retrieval scored 70.0
+  on the LoCoMo development subset against 79.2 for top-20 plus neighbours,
+  so most of the gain is the adjacent turns, not the larger budget.</li>
+</ul>
+<p>Tried and not kept (development subset,
+<code>tests/benchmarks/fixtures/hill_climb_subset.json</code>): a per-session cap on
+selected turns (LongMemEval -4.0), oldest-first rendering (LoCoMo -2.0), and
+preferring memories dated inside a time the question names (LongMemEval flat,
+temporal -7.5). Cross-session consolidation was not attempted; see
+<code>docs/plans/memory_hill_climb_2026_12.md</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">OPENROUTER_API_KEY</span><span class="o">=</span>...<span class="w">   </span><span class="c1"># or OPENAI_API_KEY</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nv">POPOTO_BENCH_DB</span><span class="o">=</span><span class="m">15</span><span class="w"> </span><span class="nv">REDIS_URL</span><span class="o">=</span>redis://localhost:6379/15<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.run_external<span class="w"> </span>--dataset<span class="w"> </span>locomo<span class="w"> </span>--judged<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">  </span>--judge-workers<span class="w"> </span><span class="m">8</span><span class="w"> </span>--neighbours<span class="w"> </span><span class="m">1</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="c1"># step 0: --memory-metadata none --answer-prompt minimal</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="c1"># step 1: --answer-prompt minimal;  step 2: no extra flags</span>
+</code></pre></div>
+<h4 id="earlier-result-judged-accuracy-036-on-a-two-dialogue-subset">Earlier result: judged accuracy 0.36 on a two-dialogue subset<a class="headerlink" href="#earlier-result-judged-accuracy-036-on-a-two-dialogue-subset" title="Permanent link">&para;</a></h4>
 <p><strong>LoCoMo, lexical retrieval, judged answer accuracy: 0.3636.</strong> Scored items
 n=77 (100 questions sampled, 23 adversarial items excluded because the Mem0/GAM
 prompt is a factual-match judge and cannot score a refusal), 28 correct, zero
@@ -4887,21 +5046,21 @@ targets nothing else reaches. What the real-data slice says is that
 conversational-adjacency edges are not the graph that pays for it. Leave the
 arm off unless you have real association edges, not adjacency ones.</p>
 <h3 id="architecture">Architecture<a class="headerlink" href="#architecture" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>CLI --dataset longmemeval-s
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>  → DatasetAdapter (download/cache from HuggingFace)
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>  → iterate BenchmarkItems (question, history, relevant_ids)
-<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>  → for each item:
-<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>      ExternalScenario.setup()
-<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>        — ingest each turn as a memory record via Popoto Model.save()
-<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>        — track session_id → Redis key mapping
-<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>      ExternalScenario.run()
-<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>        — call ContextAssembler.assemble(query_cues={"topic": query})
-<a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>        — reverse-map Redis keys → session_ids
-<a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>        — return ScenarioResult(retrieved_ids, relevant_ids)
-<a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>      ExternalScenario.teardown()
-<a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a>        — scan and delete all Redis keys for this item
-<a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a>  → compute Recall@1/5/10, MRR, p50/p95 latency
-<a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a>  → write results/external/{dataset}_{YYYYMMDD}.{json,md}
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>CLI --dataset longmemeval-s
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>  → DatasetAdapter (download/cache from HuggingFace)
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>  → iterate BenchmarkItems (question, history, relevant_ids)
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>  → for each item:
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>      ExternalScenario.setup()
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>        — ingest each turn as a memory record via Popoto Model.save()
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>        — track session_id → Redis key mapping
+<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>      ExternalScenario.run()
+<a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>        — call ContextAssembler.assemble(query_cues={"topic": query})
+<a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>        — reverse-map Redis keys → session_ids
+<a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>        — return ScenarioResult(retrieved_ids, relevant_ids)
+<a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a>      ExternalScenario.teardown()
+<a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a>        — scan and delete all Redis keys for this item
+<a id="__codelineno-6-14" name="__codelineno-6-14" href="#__codelineno-6-14"></a>  → compute Recall@1/5/10, MRR, p50/p95 latency
+<a id="__codelineno-6-15" name="__codelineno-6-15" href="#__codelineno-6-15"></a>  → write results/external/{dataset}_{YYYYMMDD}.{json,md}
 </code></pre></div>
 <p><strong>Model class:</strong> <code>ExtMem&lt;hash&gt;</code> — a fresh Popoto Model per benchmark item,
 built with <code>type(class_name, bases, namespace_dict)</code> so the metaclass captures
@@ -4919,8 +5078,8 @@ compatible with both Redis and Valkey:
 - <code>ZADD</code>, <code>ZREVRANGEBYSCORE</code> (sorted sets for indexed fields)
 - <code>SET</code>, <code>GET</code> (model instance storage via msgpack)
 - <code>SCAN</code>, <code>DEL</code> (cleanup)</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="c1"># Verify no module commands used:</span>
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>grep<span class="w"> </span>-rn<span class="w"> </span><span class="s2">"BF\.\|CMS\.\|TOPK\.\|FT\."</span><span class="w"> </span>tests/benchmarks/<span class="w">  </span><span class="c1"># should return nothing</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="c1"># Verify no module commands used:</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>grep<span class="w"> </span>-rn<span class="w"> </span><span class="s2">"BF\.\|CMS\.\|TOPK\.\|FT\."</span><span class="w"> </span>tests/benchmarks/<span class="w">  </span><span class="c1"># should return nothing</span>
 </code></pre></div>
 <h3 id="extending-the-harness">Extending the Harness<a class="headerlink" href="#extending-the-harness" title="Permanent link">&para;</a></h3>
 <p>To add a new dataset:
@@ -4997,16 +5156,16 @@ adversarial queries are <strong>authored fixture data</strong> (committed paraph
 runtime rewrite step, no synonym RNG), so the adversarial input is
 byte-identical every run.</p>
 <h3 id="running-it">Running It<a class="headerlink" href="#running-it" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="c1"># CI gate (pytest, DB-15 isolation, gates on determinism + suite health +</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="c1"># the discriminative check — never on RSR/Gap magnitudes):</span>
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>pytest<span class="w"> </span>tests/benchmarks/test_csr.py<span class="w"> </span>-q
-<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>
-<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="c1"># Manual run — writes tests/benchmarks/results/csr/csr_{date}.{json,md}</span>
-<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="c1"># and csr_latest.{json,md}:</span>
-<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.csr.run_csr
-<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>
-<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="c1"># Summary only, no report written:</span>
-<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.csr.run_csr<span class="w"> </span>--dry-run
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="c1"># CI gate (pytest, DB-15 isolation, gates on determinism + suite health +</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="c1"># the discriminative check — never on RSR/Gap magnitudes):</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>pytest<span class="w"> </span>tests/benchmarks/test_csr.py<span class="w"> </span>-q
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="c1"># Manual run — writes tests/benchmarks/results/csr/csr_{date}.{json,md}</span>
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="c1"># and csr_latest.{json,md}:</span>
+<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.csr.run_csr
+<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>
+<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a><span class="c1"># Summary only, no report written:</span>
+<a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.csr.run_csr<span class="w"> </span>--dry-run
 </code></pre></div>
 <p>The JSON report records <code>executed_path</code> per run (a zero-BM25-hit query
 silently falls back to the query-blind composite path inside the assembler;
@@ -5115,16 +5274,16 @@ it reuses <code>run_external</code>'s bench-DB machinery: a dedicated bench DB (
 <code>main()</code> time. Point the CLI away from any in-flight external run (which also
 uses db14), e.g. <code>POPOTO_BENCH_DB=13</code>.</p>
 <h3 id="running-it_1">Running It<a class="headerlink" href="#running-it_1" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="c1"># CI gate (pytest, DB-15 isolation, deterministic — no network, no API key):</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>pytest<span class="w"> </span>tests/benchmarks/test_siq.py<span class="w"> </span>-q
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>
-<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="c1"># Manual run — writes tests/benchmarks/results/siq/siq_{date}_{adapter}.{json,md}</span>
-<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="c1"># and siq_latest_{adapter}.{json,md}. Use a free bench DB (db0 rejected):</span>
-<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="nv">POPOTO_BENCH_DB</span><span class="o">=</span><span class="m">13</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.siq.run_siq<span class="w"> </span>--adapter<span class="w"> </span>native
-<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="nv">POPOTO_BENCH_DB</span><span class="o">=</span><span class="m">13</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.siq.run_siq<span class="w"> </span>--adapter<span class="w"> </span>query_stub
-<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>
-<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a><span class="c1"># Summary only, no report written:</span>
-<a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a><span class="nv">POPOTO_BENCH_DB</span><span class="o">=</span><span class="m">13</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.siq.run_siq<span class="w"> </span>--dry-run
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="c1"># CI gate (pytest, DB-15 isolation, deterministic — no network, no API key):</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>pytest<span class="w"> </span>tests/benchmarks/test_siq.py<span class="w"> </span>-q
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="c1"># Manual run — writes tests/benchmarks/results/siq/siq_{date}_{adapter}.{json,md}</span>
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="c1"># and siq_latest_{adapter}.{json,md}. Use a free bench DB (db0 rejected):</span>
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="nv">POPOTO_BENCH_DB</span><span class="o">=</span><span class="m">13</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.siq.run_siq<span class="w"> </span>--adapter<span class="w"> </span>native
+<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="nv">POPOTO_BENCH_DB</span><span class="o">=</span><span class="m">13</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.siq.run_siq<span class="w"> </span>--adapter<span class="w"> </span>query_stub
+<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>
+<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="c1"># Summary only, no report written:</span>
+<a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="nv">POPOTO_BENCH_DB</span><span class="o">=</span><span class="m">13</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.siq.run_siq<span class="w"> </span>--dry-run
 </code></pre></div>
 <p>To add a trace, drop a committed JSON fixture in <code>tests/benchmarks/siq/fixtures/</code>
 (schema in <code>tests/benchmarks/siq/corpus.py</code>); <code>lint_trace</code> enforces the
@@ -5281,14 +5440,14 @@ running external-benchmark chain, and 15 is the project's pytest-isolation DB
 (flushed by every test session — a manual run there would race with or
 pollute tests).</p>
 <h3 id="running-it_2">Running It<a class="headerlink" href="#running-it_2" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="c1"># CI gate (pytest, DB-15 isolation, tiny synthetic corpora):</span>
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>pytest<span class="w"> </span>tests/benchmarks/test_rlt.py<span class="w"> </span>-q
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>
-<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="c1"># Manual real-corpus run (deferred — do NOT run against db0, db14, or db15;</span>
-<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="c1"># do NOT run concurrently with any other heavy benchmark chain sharing this</span>
-<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="c1"># machine, since RLT measures wall-clock latency):</span>
-<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.rlt.run_rlt<span class="w"> </span>--db<span class="w"> </span><span class="m">13</span><span class="w"> </span>--backend<span class="w"> </span>redis
-<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.rlt.run_rlt<span class="w"> </span>--db<span class="w"> </span><span class="m">13</span><span class="w"> </span>--backend<span class="w"> </span>redis<span class="w"> </span>--dry-run
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="c1"># CI gate (pytest, DB-15 isolation, tiny synthetic corpora):</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>pytest<span class="w"> </span>tests/benchmarks/test_rlt.py<span class="w"> </span>-q
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="c1"># Manual real-corpus run (deferred — do NOT run against db0, db14, or db15;</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="c1"># do NOT run concurrently with any other heavy benchmark chain sharing this</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="c1"># machine, since RLT measures wall-clock latency):</span>
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.rlt.run_rlt<span class="w"> </span>--db<span class="w"> </span><span class="m">13</span><span class="w"> </span>--backend<span class="w"> </span>redis
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.rlt.run_rlt<span class="w"> </span>--db<span class="w"> </span><span class="m">13</span><span class="w"> </span>--backend<span class="w"> </span>redis<span class="w"> </span>--dry-run
 </code></pre></div>
 <h3 id="follow-up">Follow-Up<a class="headerlink" href="#follow-up" title="Permanent link">&para;</a></h3>
 <p>Tracked in <a href="https://github.com/tomcounsell/popoto/issues/487">issue #487</a>:
