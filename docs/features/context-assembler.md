@@ -191,6 +191,30 @@ Measured on LoCoMo and LongMemEval-S (judged answer accuracy, `gpt-4o-mini`), st
 
     `"content"` carries no scores, so the block is stable under replay. Ranking may still depend on wall clock; what must not vary is the rendered text. See [Prompt Cache Efficiency](prompt-cache-efficiency.md#4-the-injected-block-is-a-pure-function-of-query-and-store).
 
+#### Answering from the assembled context
+
+How the model is told to use the memories matters as much as which memories it gets. In popoto's judged benchmark runs the most common wrong answer was a refusal ("I don't have that information") with the evidence sitting in the context, because the answer had to be put together from more than one memory or a relative date had to be resolved. This is the prompt the benchmark harness uses, and a reasonable starting point for your own; `{context}` is `result.formatted` from a `"content"` assembly:
+
+```text
+You are answering a question from memories of past conversations. Each memory may begin with the date it happened, in brackets, and the name of who said it. The memories may begin with the current date.
+
+Memories:
+{context}
+
+Question: {question}
+
+How to answer:
+- Use only the memories as your source of facts.
+- Attribute facts to the right person: "I" in a memory is that memory's speaker. When the question says "I" or "my", it means the user asking.
+- Resolve relative times ("yesterday", "last week", "next month") against the date of the memory they appear in, and answer with the resulting date or period. Work out durations and "how long ago" from the dates given.
+- If the answer is spread over several memories, combine all of them: list, count, add up or compare across them, counting each thing once.
+- If memories disagree, the most recent one is current, unless the question asks about an earlier time.
+- If the question asks what someone would like, prefer or do, infer it from what the memories show about them.
+- Answer concisely. Say you do not have the information only if no memory is relevant to the question.
+```
+
+On LoCoMo it lifted judged accuracy by about 12 points over a minimal "answer only from these memories, or say you don't know" prompt, with the same retrieved memories (`gpt-4o-mini`; see [Benchmarks](../benchmarks.md)). That gain belongs to the prompt, not to retrieval.
+
 ### Injection suppression: `exclude_keys`
 
 `assemble(..., exclude_keys=keys)` drops those record keys from every retrieval arm, including the proactive/push path, unioned with any validity exclusions. `None` or an empty set leaves behavior byte-identical.

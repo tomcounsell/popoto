@@ -581,3 +581,10 @@ def test_official_judge_flag_rejected_off_lme(monkeypatch):
         "sys.argv", ["x", "--dataset", "locomo", "--judged", "--official-judge"]
     )
     assert run_external.main() == 1
+
+
+def test_docs_carry_the_reference_prompt_verbatim():
+    doc = (
+        Path(__file__).parents[2] / "docs" / "features" / "context-assembler.md"
+    ).read_text()
+    assert judge_mod.ANSWER_GENERATION_PROMPT in doc
