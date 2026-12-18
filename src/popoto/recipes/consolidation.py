@@ -382,7 +382,7 @@ def thread_turns(model_class: Any, agent_id: Any, thread: Any) -> List[Any]:
     if kind_field:
         records = [r for r in records if getattr(r, kind_field, None) != FACT_KIND]
 
-    def sort_key(r: Any):
+    def sort_key(r: Any) -> tuple[bool, float, str]:
         pos = _order_value(getattr(r, order_field, None)) if order_field else None
         return (pos is None, pos if pos is not None else 0.0, _key(r))
 
@@ -421,14 +421,20 @@ def _parse_date(value: Any) -> Optional[_dt.datetime]:
         return None
 
 
-def _fact_time(fact: ExtractedFact, sources: List[Any], time_field: Optional[str]):
+def _fact_time(
+    fact: ExtractedFact, sources: List[Any], time_field: Optional[str]
+) -> Any:
     own = _parse_date(fact.occurred_at)
     if own is not None:
         return own
     if not time_field:
         return None
-    times = [getattr(r, time_field, None) for r in sources]
-    keyed = [(_order_value(t), t) for t in times if _order_value(t) is not None]
+    keyed: List[tuple[float, Any]] = []
+    for r in sources:
+        t = getattr(r, time_field, None)
+        pos = _order_value(t)
+        if pos is not None:
+            keyed.append((pos, t))
     if not keyed:
         return None
     return max(keyed, key=lambda kt: kt[0])[1]
@@ -470,7 +476,12 @@ def consolidate_thread(
         )
         if name is None
     ]
-    if missing or "agent_id" not in model_class._meta.fields:
+    if (
+        missing
+        or kind_field is None
+        or sources_field is None
+        or "agent_id" not in model_class._meta.fields
+    ):
         raise ValueError(
             f"{model_class.__name__} cannot be consolidated: declare "
             + ", ".join(missing or ["an agent_id field"])
@@ -508,7 +519,7 @@ def consolidate_thread(
             dropped += 1
             continue
         sources = [turns[i - 1] for i in idx]
-        kwargs: dict = {
+        kwargs: dict[str, Any] = {
             "agent_id": agent_id,
             "content": fact.text,
             kind_field: FACT_KIND,
