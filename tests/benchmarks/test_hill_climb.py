@@ -608,3 +608,28 @@ def test_neighbours_option_adds_session_turns():
     )
     indexes = sorted(r.turn_index for r in sc._saved_records if r.thread == "session_1")
     assert indexes == list(range(len(indexes)))
+
+
+def test_slim_keeps_scores_and_drops_memory_texts():
+    a = _artifact({"1": (1, True, False), "2": (2, False, False)})
+    for q in a["questions"]:
+        q["metadata"] = {
+            "question_type": q["question_type"],
+            "retrieved_contents": ["x"],
+            "retrieved_context": "- x",
+            "evidence_coverage": 1.0,
+        }
+        q["judged"]["context"] = "- x"
+        q["judged"]["generated_answer"] = "ans"
+    a["judged"] = {"judged_accuracy": 0.5}
+    s = hill_climb.slim(a)
+    assert s["judged"] == a["judged"]
+    q = s["questions"][0]
+    assert "retrieved_contents" not in q["metadata"]
+    assert "retrieved_context" not in q["metadata"]
+    assert "context" not in q["judged"]
+    assert q["judged"]["generated_answer"] == "ans"
+    assert q["metadata"]["evidence_coverage"] == 1.0
+    assert hill_climb.compare(a, a) == hill_climb.compare(s, s)
+    # The input is not mutated.
+    assert "retrieved_contents" in a["questions"][0]["metadata"]

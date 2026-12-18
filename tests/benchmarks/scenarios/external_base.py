@@ -489,8 +489,8 @@ class ExternalScenario(Scenario):
         assembler_options: Optional[Dict[str, Any]] = None,
     ):
         super().__init__(overrides)
-        # Extra ContextAssembler kwargs under test (max_per_thread,
-        # time_order, ...). Empty = the assembler's own defaults.
+        # Extra ContextAssembler kwargs under test (max_items, neighbours).
+        # Empty = the assembler's own defaults.
         self._assembler_options = dict(assembler_options or {})
         if memory_metadata not in MEMORY_METADATA_CHOICES:
             raise ValueError(

@@ -204,7 +204,9 @@ assembler = ContextAssembler(
 )
 ```
 
-A thread is the records sharing a `thread_field` value in the same partition (`agent_id`), ordered by `order_field`. `DefaultMemory` declares `thread` (an `IndexedField`, so a thread reads back without a scan) and orders by `occurred_at`; set both when you save conversational memories. A record missing either value gets no neighbours, other agents' and other threads' records are never pulled in, records excluded by validity or `exclude_keys` stay excluded, and with `max_tokens` a neighbour is added only while it fits. Neighbours follow the ranked records in `AssemblyResult.records`; they are context for a match, not matches. Off by default, because it multiplies the context: `neighbours=1` turns 20 selected turns into about 50.
+A thread is the records sharing a `thread_field` value in the same partition (`agent_id`), ordered by `order_field`. `DefaultMemory` declares `thread` (an `IndexedField`, so a thread reads back without a scan) and orders by `occurred_at`; set both when you save conversational memories. A record missing either value gets no neighbours, other agents' and other threads' records are never pulled in, records excluded by validity or `exclude_keys` stay excluded, neighbours outside the `tags` scope or denied by `record_gate` (which denies on error) are left out, and with `max_tokens` a neighbour is added only while it fits. Neighbours follow the ranked records in `AssemblyResult.records`; they are context for a match, not matches. Off by default, because it multiplies the context: `neighbours=1` turns 20 selected turns into about 50.
+
+Each `assemble()` reads every record of each thread a selected record belongs to, once per thread. That is cheap for conversations of a few hundred messages; a store that keeps one very long conversation under a single thread value pays that read on every call, so split long conversations into threads (a session, a day) before turning `neighbours` on.
 
 On LoCoMo, `neighbours=1` lifted judged accuracy more than handing the model the same number of extra top-ranked turns did; see [Benchmarks](../benchmarks.md).
 

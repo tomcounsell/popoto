@@ -9,6 +9,13 @@ Two jobs, both pure over files so they are testable offline:
     that ``run_external.py --subset`` reads, so every step of the climb runs
     on exactly the same questions.
 
+``slim IN.json OUT.json``
+    Copy a judged artifact without the per-question memory texts and
+    assembled context (``retrieved_contents``, ``retrieved_context``,
+    ``judged.context``), which make a full-dataset artifact tens of MB. Every
+    score, label, generated answer, retrieval metric, judge identity and cost
+    is kept, so ``compare`` gives the same result on slimmed files.
+
 ``compare A.json B.json``
     Paired comparison of two judged artifacts on the questions both scored:
     accuracy of each, the difference, how many labels flipped each way, a
@@ -121,6 +128,31 @@ def compare(a: dict, b: dict) -> dict:
     }
 
 
+#: Per-question keys dropped by :func:`slim`: the memory texts and context.
+SLIM_DROPPED_METADATA = ("retrieved_contents", "retrieved_context")
+
+
+def slim(artifact: dict) -> dict:
+    """A copy of ``artifact`` without per-question memory texts (see module doc)."""
+    out = dict(artifact)
+    questions = []
+    for q in artifact.get("questions", []):
+        q = dict(q)
+        if isinstance(q.get("metadata"), dict):
+            q["metadata"] = {
+                k: v for k, v in q["metadata"].items() if k not in SLIM_DROPPED_METADATA
+            }
+        if isinstance(q.get("judged"), dict):
+            q["judged"] = {k: v for k, v in q["judged"].items() if k != "context"}
+        questions.append(q)
+    out["questions"] = questions
+    out["slimmed"] = {
+        "dropped": list(SLIM_DROPPED_METADATA) + ["judged.context"],
+        "by": "tests/benchmarks/hill_climb.py slim",
+    }
+    return out
+
+
 def _format(result: dict) -> str:
     lines = []
 
@@ -150,6 +182,9 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     ms = sub.add_parser("make-subset", help="freeze the development subset")
     ms.add_argument("--output", type=Path, default=DEFAULT_SUBSET_PATH)
+    sl = sub.add_parser("slim", help="drop memory texts from a judged artifact")
+    sl.add_argument("src", type=Path)
+    sl.add_argument("dst", type=Path)
     cp = sub.add_parser("compare", help="paired comparison of two artifacts")
     cp.add_argument("a", type=Path)
     cp.add_argument("b", type=Path)
@@ -168,6 +203,14 @@ def main(argv=None) -> int:
             f"wrote {args.output}: "
             + ", ".join(f"{k}={len(v)}" for k, v in subset.items())
         )
+        return 0
+
+    if args.cmd == "slim":
+        args.dst.write_text(
+            json.dumps(slim(json.loads(args.src.read_text())), separators=(",", ":"))
+            + "\n"
+        )
+        print(f"wrote {args.dst} ({args.dst.stat().st_size // 1024} KB)")
         return 0
 
     result = compare(json.loads(args.a.read_text()), json.loads(args.b.read_text()))

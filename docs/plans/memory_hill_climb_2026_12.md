@@ -281,3 +281,33 @@ spend from OpenRouter's key usage; a PDF only if it runs long.
 
 Critique rounds: 1 (the climb's method decides which numbers Tom sees). Review rounds: 1
 per PR (library schema and default output change).
+
+## Outcome (2026-12-18)
+
+Full datasets, gpt-4o-mini answer + judge, Mem0 judge prompt, lexical, 20 turns.
+Artifacts (slimmed: memory texts dropped, every label and answer kept) in
+`tests/benchmarks/results/external/hill_climb_2026_12/`.
+
+| Step | LoCoMo | LME-S | Landed |
+|---|---:|---:|---|
+| 0 baseline | 45.5 | 55.2 | harness only |
+| 1 speaker + event time (popoto rendering + harness ingest) | see benchmarks.md | see benchmarks.md | yes |
+| 2 reference answer prompt (harness) | 67.9 | 72.2 | yes |
+| 3 official LME judge (alongside) | — | 73.8 on the final answers | yes |
+| 4 time-aware retrieval (query time window; oldest-first rendering) | flat / -2.0 subset | flat, temporal -7.5 subset | no, removed |
+| 5 neighbours=1 | 78.6 | 75.0 | yes (opt-in) |
+| 5 per-session cap | — | -4.0 subset | no, removed |
+
+**Step 6, cross-session consolidation: cut, not attempted.** Reason: time. The
+budget was not the constraint ($6.02 of the $20 cap). The fully measured steps
+took the task's time; consolidation is an extraction pipeline plus ingest-time
+LLM calls over 57M LongMemEval haystack tokens, and could not be shaped,
+built and measured in what was left. Evidence for the next bet, from the
+LongMemEval subset with neighbours: of 15 wrong multi-session answers, 8 had
+every needed session in the context (the answer model failed to count or
+combine) and 7 had only some (recall across sessions). Shaped next bet:
+a per-agent fact layer written beside raw turns (latest value per
+entity/attribute, running lists for "how many" questions), each fact keeping
+its source turn, speaker and date, built with `popoto.extraction` on
+gpt-4o-mini; spike on LoCoMo full plus the LME subset first (≈ $1–2), a full
+LME confirmation (≈ $9 ingest) only on a subset gain. Appetite: medium.

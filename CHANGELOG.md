@@ -19,7 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as before. `assemble(now=...)` opens `"content"` output with the current date.
 - `ContextAssembler(neighbours=N)`: the records either side of each match in
   its thread (`thread_field` / `order_field`; `DefaultMemory` uses `thread` and
-  `occurred_at`), rendered next to it. Off by default.
+  `occurred_at`), rendered next to it. Neighbours pass the same tag scope,
+  `record_gate` and exclusions as ranked records. Off by default.
 - Benchmarks: the judged harness can run through OpenRouter with a pinned
   provider and records each call's cost; a frozen development subset and a
   paired comparison tool; a reference answer prompt; LongMemEval's official
