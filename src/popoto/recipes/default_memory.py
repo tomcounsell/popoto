@@ -44,6 +44,21 @@ Field choices and why:
     Entity/record co-occurrence graph. Feeds the graph arm of lexical
     retrieval and receives write-time entity links from
     ``SubconsciousMemory.extract_memories()``.
+``speaker`` (StringField, optional)
+    Who said or wrote the memory. Unset by default; when set, the
+    ``"content"`` context format renders it (``Alex: text``), so a model
+    reading memories from a conversation can tell who said what.
+``occurred_at`` (DatetimeField, optional)
+    When the remembered event happened, as opposed to ``relevance``'s decay
+    clock (when it was last touched). Unset by default; when set, the
+    ``"content"`` format renders it (``[2023-05-08 Mon] text``), so relative
+    dates in the memory ("last Saturday") and questions about when can be
+    answered. Store aware UTC datetimes.
+``thread`` (IndexedField, optional)
+    The conversation, session or document a memory came from. Unset by
+    default; ``ContextAssembler(neighbours=N)`` uses it to add the messages
+    around a match (ordered by ``occurred_at``). Indexed so a thread can be
+    read back without a scan.
 
 ``NeverRecordMixin``
     The never-record firewall (#561). Included where ``WriteFilterMixin``
@@ -92,8 +107,15 @@ from ..fields.constants import Defaults, _read_default_memory_max_records
 from ..fields.bm25_field import BM25Field
 from ..fields.co_occurrence_field import CoOccurrenceField
 from ..fields.confidence_field import ConfidenceField
+from ..fields.datetime_field import DatetimeField
 from ..fields.decaying_sorted_field import DecayingSortedField
-from ..fields.shortcuts import AutoKeyField, FloatField, KeyField, StringField
+from ..fields.shortcuts import (
+    AutoKeyField,
+    FloatField,
+    IndexedField,
+    KeyField,
+    StringField,
+)
 from ..models.base import Model
 from ..privacy.never_record import NeverRecordMixin
 
@@ -154,6 +176,19 @@ class DefaultMemory(NeverRecordMixin, AccessTrackerMixin, Model):
     confidence = ConfidenceField()
     content_bm25 = BM25Field(source="content")
     associations = CoOccurrenceField()
+    speaker = StringField(null=True, default=None)
+    occurred_at = DatetimeField(null=True, default=None)
+    thread = IndexedField(null=True, default=None)
+
+    #: Fields ``ContextAssembler`` renders before the text in its
+    #: ``"content"`` output (``- [2023-05-08 Mon] Alex: text``), and the
+    #: thread and order its ``neighbours`` option reads. Declared here rather than
+    #: inferred from field names, so other models that happen to have a
+    #: ``speaker`` or ``thread`` field behave exactly as before.
+    _memory_speaker_field = "speaker"
+    _memory_time_field = "occurred_at"
+    _memory_thread_field = "thread"
+    _memory_order_field = "occurred_at"
 
     #: Cap on records per ``agent_id``. See ``Defaults`` for the rationale.
     _max_records_per_agent = Defaults.DEFAULT_MEMORY_MAX_RECORDS_PER_AGENT

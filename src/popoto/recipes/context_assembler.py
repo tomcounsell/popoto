@@ -60,6 +60,7 @@ Example:
     # result.metadata — scores, timing, token counts
 """
 
+import datetime as _dt
 import json
 import logging
 import re
@@ -1322,7 +1323,73 @@ def _resolve_content_text(record, content_field) -> str:
     return best
 
 
-def _serialize_record(record, output_format, content_field=None) -> str:
+def _time_sort_key(val: Any) -> float | None:
+    """Comparable epoch for a time value, or ``None`` if it has no usable time."""
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        return float(val)
+    if isinstance(val, _dt.datetime):
+        if val.tzinfo is None:
+            val = val.replace(tzinfo=_dt.timezone.utc)
+        return val.timestamp()
+    if isinstance(val, _dt.date):
+        return float(
+            _dt.datetime(
+                val.year, val.month, val.day, tzinfo=_dt.timezone.utc
+            ).timestamp()
+        )
+    return None
+
+
+def _format_memory_time(val: Any) -> str:
+    """Render an event time for the ``"content"`` format: ``2023-05-08 Mon``.
+
+    Aware datetimes are converted to UTC first; naive ones are read as given.
+    A ``date`` renders the same way, an int/float as epoch seconds (UTC), and
+    any other value as its stripped ``str``. The weekday is included because
+    memories and questions say "last Saturday" as often as they give a date.
+    Returns ``""`` for ``None`` or an empty value.
+    """
+    if val is None or val == "":
+        return ""
+    if isinstance(val, bool):
+        return str(val)
+    if isinstance(val, (int, float)):
+        val = _dt.datetime.fromtimestamp(val, tz=_dt.timezone.utc)
+    if isinstance(val, _dt.datetime):
+        if val.tzinfo is not None:
+            val = val.astimezone(_dt.timezone.utc)
+        return val.strftime("%Y-%m-%d %a")
+    if isinstance(val, _dt.date):
+        return val.strftime("%Y-%m-%d %a")
+    return str(val).strip()
+
+
+def _memory_prefix(
+    record: Any, speaker_field: str | None = None, time_field: str | None = None
+) -> str:
+    """``"[2023-05-08 Mon] Alex: "`` for a record's declared time and speaker.
+
+    Each part appears only when its field is named *and* the record holds a
+    value; with neither named the prefix is ``""`` and the ``"content"``
+    output is byte-identical to a model that never declared them.
+    """
+    parts = ""
+    if time_field:
+        when = _format_memory_time(getattr(record, time_field, None))
+        if when:
+            parts += f"[{when}] "
+    if speaker_field:
+        who = getattr(record, speaker_field, None)
+        if isinstance(who, str) and who.strip():
+            parts += f"{who.strip()}: "
+    return parts
+
+
+def _serialize_record(
+    record, output_format, content_field=None, speaker_field=None, time_field=None
+) -> str:
     """Serialize one record to the exact per-record slice the formatter emits.
 
     The compositional identity holds byte-for-byte per format::
@@ -1354,7 +1421,10 @@ def _serialize_record(record, output_format, content_field=None) -> str:
     record count or size.
     """
     if output_format == "content":
-        return _resolve_content_text(record, content_field)
+        text = _resolve_content_text(record, content_field)
+        if not text:
+            return text
+        return _memory_prefix(record, speaker_field, time_field) + text
     d = _record_to_dict(record)
     if output_format == "xml":
         lines = ["  <record>"]
@@ -1421,16 +1491,26 @@ def format_natural(records) -> str:
     return _compose_natural([_serialize_record(r, "natural") for r in records])
 
 
-def format_content(records, content_field=None) -> str:
+def format_content(
+    records, content_field=None, speaker_field=None, time_field=None
+) -> str:
     """Format records as a content-only bullet list (no field names, no IDs).
 
     Args:
         records: Model instances to format.
         content_field: Name of the text field to read. ``None`` falls back
             to the resolution order in :func:`_resolve_content_text`.
+        speaker_field: Optional field holding who said or wrote the memory;
+            rendered as ``"Name: "`` before the text when set on a record.
+        time_field: Optional field holding when the memory happened (a
+            datetime, date, or epoch seconds); rendered as
+            ``"[2023-05-08 Mon] "`` before the text when set on a record.
     """
     return _compose_content(
-        [_serialize_record(r, "content", content_field) for r in records]
+        [
+            _serialize_record(r, "content", content_field, speaker_field, time_field)
+            for r in records
+        ]
     )
 
 
@@ -1503,6 +1583,37 @@ class ContextAssembler:
             reads. Default ``None`` — auto-detected from the model's
             ``BM25Field`` source, else a field named ``"content"``. Ignored
             by every other output format.
+        speaker_field: Field naming who said or wrote a memory. With
+            ``output_format="content"`` a record that holds a value renders
+            as ``"- Alex: text"``. Default ``None`` — taken from the model
+            class's ``_memory_speaker_field`` attribute (``DefaultMemory``
+            declares ``"speaker"``); never inferred from a field's name, so
+            a model with its own ``speaker`` field renders as before unless
+            it opts in. Ignored by every other output format, which already
+            serialize every field.
+        time_field: Field holding when a memory happened (datetime, date,
+            or epoch seconds). With ``output_format="content"`` a record
+            that holds a value renders as ``"- [2023-05-08 Mon] text"``.
+            Default ``None`` — taken from ``_memory_time_field``
+            (``DefaultMemory`` declares ``"occurred_at"``), never inferred.
+        thread_field: Field naming the conversation, session or document a
+            memory came from. Default ``None`` — taken from the model class's
+            ``_memory_thread_field`` (``DefaultMemory`` declares
+            ``"thread"``). Used by ``neighbours``.
+        neighbours: For each selected record, also include up to this many
+            records either side of it in its thread (same partition, same
+            ``thread_field`` value), ordered by ``order_field``. A reply
+            often holds the answer to the line that matched the query ("What
+            did you paint?" / "A sunset."), and only one of the two matches
+            the words of a question. Neighbours follow the ranked records in
+            ``AssemblyResult.records`` and are rendered next to their anchor,
+            in thread order; with ``max_tokens`` they are admitted only while
+            they fit. Needs ``thread_field`` and ``order_field``; a record
+            missing either value gets none. Default 0 (off).
+        order_field: Field giving a record's position within its thread (an
+            int sequence number or a time). Default ``None`` — taken from the
+            model class's ``_memory_order_field`` (``DefaultMemory`` declares
+            ``"occurred_at"``).
         token_counter: Optional ``callable(serialized_text: str) -> int``.
             Receives the exact serialized per-record string the formatter
             emits for the active ``output_format`` (never the record
@@ -1569,6 +1680,11 @@ class ContextAssembler:
         confidence_gate_mode: str = "refuse",
         graph_traversal_relationship_fields: list | None = None,
         content_field: str | None = None,
+        speaker_field: str | None = None,
+        time_field: str | None = None,
+        thread_field: str | None = None,
+        neighbours: int = 0,
+        order_field: str | None = None,
     ):
         self.model_class = model_class
         self.score_weights = score_weights
@@ -1671,6 +1787,27 @@ class ContextAssembler:
                 self._content_field_name = self._bm25_field.source
             elif "content" in model_class._meta.fields:
                 self._content_field_name = "content"
+
+        # Speaker / event-time rendering for output_format="content". Opt-in
+        # by declaration only: an explicit kwarg, else the model class's
+        # _memory_speaker_field / _memory_time_field. A field name that the
+        # model does not declare is ignored with a warning, so a typo
+        # degrades to the plain rendering rather than breaking assemble().
+        self._speaker_field_name = self._resolve_memory_field(
+            model_class, speaker_field, "_memory_speaker_field", "speaker_field"
+        )
+        self._time_field_name = self._resolve_memory_field(
+            model_class, time_field, "_memory_time_field", "time_field"
+        )
+        self._thread_field_name = self._resolve_memory_field(
+            model_class, thread_field, "_memory_thread_field", "thread_field"
+        )
+        self._order_field_name = self._resolve_memory_field(
+            model_class, order_field, "_memory_order_field", "order_field"
+        )
+        if int(neighbours) < 0:
+            raise ValueError("neighbours must be >= 0")
+        self.neighbours = int(neighbours)
 
         # Confidence-gate construction-time validation (issue #463). The gate
         # is opt-in — no-op unless confidence_gate_threshold is set — but
@@ -1986,6 +2123,129 @@ class ContextAssembler:
             return records
         return [r for r in records if _get_key(r) not in excluded_keys]
 
+    def _thread_records(self, thread_value: Any, filters: dict[str, Any]) -> list[Any]:
+        """Every record in one thread of the current partition, in thread order."""
+        thread_field = self._thread_field_name or ""
+        order_field = self._order_field_name or ""
+        try:
+            records = list(
+                self.model_class.query.filter(**filters, **{thread_field: thread_value})
+            )
+        except OUTAGE_ERRORS:
+            raise
+        except Exception as e:
+            logger.warning("neighbour lookup failed for thread %r: %s", thread_value, e)
+            return []
+        keyed: list[tuple[float, Any]] = []
+        for r in records:
+            k = _time_sort_key(getattr(r, order_field, None))
+            if k is not None:
+                keyed.append((k, r))
+        keyed.sort(key=lambda kr: kr[0])
+        return [r for _, r in keyed]
+
+    def _expand_neighbours(
+        self,
+        selected: list[Any],
+        filters: dict[str, Any],
+        total_tokens: int,
+        excluded_keys: set[str] | None,
+        allowed_tag_keys: set[str] | None = None,
+        record_gate: Callable[[Any], bool] | None = None,
+    ) -> tuple[dict[str, list[tuple[Any, str]]], int]:
+        """Neighbours per selected record key: ``{anchor_key: [(record, text)]}``.
+
+        Threads are loaded once each. A neighbour already selected, already
+        added for another anchor, or excluded (validity / ``exclude_keys``)
+        is skipped, and so is one outside the tag scope or denied by
+        ``record_gate`` (fail closed on error, as the main gate). With
+        ``max_tokens`` a neighbour is admitted only if it fits in what is left
+        of the budget.
+        """
+        thread_field = self._thread_field_name or ""
+        order_field = self._order_field_name or ""
+        seen = {_get_key(r) for r in selected}
+        cache: dict[Any, list[Any]] = {}
+        out: dict[str, list[tuple[Any, str]]] = {}
+        for anchor in selected:
+            thread = getattr(anchor, thread_field, None)
+            pos_key = _time_sort_key(getattr(anchor, order_field, None))
+            if thread is None or thread == "" or pos_key is None:
+                continue
+            if thread not in cache:
+                cache[thread] = self._thread_records(thread, filters)
+            ordered = cache[thread]
+            keys = [_get_key(r) for r in ordered]
+            akey = _get_key(anchor)
+            if akey not in keys:
+                continue
+            i = keys.index(akey)
+            lo, hi = max(0, i - self.neighbours), i + self.neighbours + 1
+            group: list[tuple[Any, str]] = []
+            for r, k in zip(ordered[lo:hi], keys[lo:hi]):
+                if k in seen or (excluded_keys and k in excluded_keys):
+                    continue
+                if allowed_tag_keys is not None and k not in allowed_tag_keys:
+                    continue
+                if record_gate is not None:
+                    try:
+                        visible = record_gate(r)
+                    except Exception as e:
+                        logger.warning("record_gate denied a neighbour on error: %s", e)
+                        visible = False
+                    if not visible:
+                        continue
+                tokens, text = self._count_record_tokens(r)
+                if self.max_tokens is not None and (
+                    total_tokens + tokens > self.max_tokens
+                ):
+                    continue
+                total_tokens += tokens
+                seen.add(k)
+                group.append((r, text))
+            if group:
+                out[akey] = group
+        return out, total_tokens
+
+    def _with_neighbours(
+        self,
+        selected: list[Any],
+        serialized: list[str],
+        slices: dict[str, list[tuple[Any, str]]],
+    ) -> list[str]:
+        """Each anchor followed by its neighbours, the group in thread order."""
+        order_field = self._order_field_name or ""
+
+        def position(rt: tuple[Any, str]) -> float:
+            return _time_sort_key(getattr(rt[0], order_field, None)) or 0.0
+
+        out: list[str] = []
+        for anchor, text in zip(selected, serialized):
+            group = [(anchor, text)] + slices.get(_get_key(anchor), [])
+            if len(group) > 1:
+                group.sort(key=position)
+            out.extend(t for _, t in group)
+        return out
+
+    @staticmethod
+    def _resolve_memory_field(
+        model_class: Any, explicit: str | None, class_attr: str, kwarg_name: str
+    ) -> str | None:
+        name = (
+            explicit if explicit is not None else getattr(model_class, class_attr, None)
+        )
+        if not name:
+            return None
+        if name not in model_class._meta.fields:
+            logger.warning(
+                "ContextAssembler: %s=%r is not a field on %s — ignored",
+                kwarg_name,
+                name,
+                model_class.__name__,
+            )
+            return None
+        return name
+
     def assemble(
         self,
         query_cues=None,
@@ -2000,6 +2260,7 @@ class ContextAssembler:
         exclude_keys=None,
         record_gate: Callable[[Any], bool] | None = None,
         gate_overfetch: int = 0,
+        now=None,
     ):
         """Execute the full retrieval pipeline.
 
@@ -2097,6 +2358,12 @@ class ContextAssembler:
                 is None. A tuning margin, not user config — the view
                 resolver passes
                 ``max_items * (Defaults.VIEW_RESOLVER_GATE_OVERFETCH_MULTIPLIER - 1)``.
+            now: Keyword-only. The present moment for this assembly (an
+                aware datetime, date, or epoch seconds). With
+                ``output_format="content"`` the formatted context opens with
+                ``"Current date: 2023-05-20 Sat"`` so relative times in
+                memories can be resolved against it. ``None`` (default)
+                adds nothing; other output formats ignore it.
 
         Returns:
             AssemblyResult with records, proactive, formatted, and metadata.
@@ -2330,6 +2597,26 @@ class ContextAssembler:
                 total_tokens += tokens
                 selected_serialized.append(serialized)
 
+        # --- Neighbour expansion (opt-in) ---
+        # Records adjacent to a selected one in its thread. Added after the
+        # ranked selection, within the token budget, and never counted as
+        # pull/push results (they are context for an anchor, not matches).
+        neighbour_slices: dict[str, list[tuple[Any, str]]] = {}
+        if (
+            self.neighbours
+            and self._thread_field_name
+            and self._order_field_name
+            and selected
+        ):
+            neighbour_slices, total_tokens = self._expand_neighbours(
+                selected,
+                filters,
+                total_tokens,
+                excluded_valid_keys,
+                allowed_tag_keys,
+                record_gate,
+            )
+
         # Identify proactive records in final selection
         proactive = [r for r in selected if _get_key(r) in push_keys]
 
@@ -2378,7 +2665,23 @@ class ContextAssembler:
             "content": _compose_content,
         }.get(self.output_format, _compose_structured)
 
-        formatted = compose(selected_serialized)
+        emitted = selected_serialized
+        if neighbour_slices:
+            emitted = self._with_neighbours(
+                selected, selected_serialized, neighbour_slices
+            )
+            selected = selected + [
+                r for group in neighbour_slices.values() for r, _ in group
+            ]
+        formatted = compose(emitted)
+        if now is not None and self.output_format == "content":
+            # The present, so relative times in memories ("yesterday", "last
+            # Saturday") can be resolved by whoever reads the context. Only
+            # the plain-text "content" format carries it: prepending a line
+            # to JSON or XML would break callers that parse them.
+            stamp = _format_memory_time(now)
+            if stamp:
+                formatted = f"Current date: {stamp}\n" + formatted
 
         timing_ms = round((time.time() - t0) * 1000, 2)
 
@@ -2476,7 +2779,11 @@ class ContextAssembler:
             per-record string the formatter will emit for this record.
         """
         serialized = _serialize_record(
-            record, self.output_format, self._content_field_name
+            record,
+            self.output_format,
+            self._content_field_name,
+            self._speaker_field_name,
+            self._time_field_name,
         )
         try:
             tokens = self._token_counter(serialized)

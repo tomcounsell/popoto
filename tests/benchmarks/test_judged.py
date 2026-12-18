@@ -148,6 +148,7 @@ def test_judge_answer_uses_pinned_model_and_temperature():
 
 def test_is_judge_available_false_without_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     assert judge_mod.is_judge_available() is False
 
 
@@ -168,6 +169,7 @@ def test_is_judge_available_false_without_openai(monkeypatch):
 
 def test_build_openai_client_raises_without_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     with pytest.raises(RuntimeError):
         judge_mod.build_openai_client()
 
@@ -438,3 +440,39 @@ def test_main_judged_end_to_end_mocked(monkeypatch, tmp_path):
     # At least one item got judged, and generation actually ran through the fake.
     assert data["judged"]["n_judged"] >= 1
     assert fake.calls, "fake client should have been called"
+
+
+def test_main_judge_workers_matches_serial(monkeypatch, tmp_path):
+    """--judge-workers overlaps only the LLM stage: same items judged, same labels."""
+    import json
+
+    monkeypatch.setattr(judge_mod, "is_judge_available", lambda: True)
+    out = {}
+    for workers in ("1", "3"):
+        fake = FakeClient(gen_answer="a shell necklace", judge_label="CORRECT")
+        monkeypatch.setattr(judge_mod, "build_openai_client", lambda: fake)
+        d = tmp_path / workers
+        rc = _run_main(
+            monkeypatch,
+            [
+                "--dataset",
+                "locomo",
+                "--judged",
+                "--fixture",
+                str(FIXTURE),
+                "--limit",
+                "4",
+                "--judge-workers",
+                workers,
+                "--output",
+                str(d),
+            ],
+        )
+        assert rc == 0
+        data = json.loads((d / "locomo_latest_judged.json").read_text())
+        out[workers] = {
+            q["item_id"]: q.get("judged", {}).get("judge_label")
+            for q in data["questions"]
+        }
+        assert data["judged"]["n_judged"] >= 1
+    assert out["1"] == out["3"]

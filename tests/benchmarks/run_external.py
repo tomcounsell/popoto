@@ -59,6 +59,7 @@ from tests.benchmarks.metrics.retrieval import (
 )
 from tests.benchmarks.scenarios.external_base import ExternalScenario
 from tests.benchmarks import judge as judge_mod
+from tests.benchmarks import lme_official_judge
 from tests.benchmarks import extraction_axis
 from tests.benchmarks import supersession_axis
 from src.popoto.fields.constants import Defaults
@@ -349,6 +350,9 @@ def run_item(
     extraction_provider=None,
     extraction_stats=None,
     supersession_arm: str = "none",
+    memory_metadata: str = "speaker-time",
+    use_now: bool = True,
+    assembler_options: dict | None = None,
 ) -> QuestionResult:
     """Run a single benchmark item through ExternalScenario.
 
@@ -370,6 +374,9 @@ def run_item(
         extraction_provider=extraction_provider,
         extraction_stats=extraction_stats,
         supersession_arm=supersession_arm,
+        memory_metadata=memory_metadata,
+        use_now=use_now,
+        assembler_options=assembler_options,
     )
     scenario_result = scenario.execute()
 
@@ -393,6 +400,14 @@ def run_item(
         scenario_result.retrieved_ids, scenario_result.relevant_ids
     )
     retrieval_ms = scenario_result.metadata.get("retrieval_ms", 0.0)
+    # Diagnostic for answers that need every piece of evidence (multi-session
+    # counting, multi-hop): the share of ground-truth units anywhere in the
+    # full retrieved budget, not just the top 10. Recorded per question only.
+    relevant = set(scenario_result.relevant_ids)
+    if relevant:
+        scenario_result.metadata["evidence_coverage"] = round(
+            len(relevant & set(scenario_result.retrieved_ids)) / len(relevant), 4
+        )
 
     return QuestionResult(
         item_id=item.item_id,
@@ -685,6 +700,30 @@ def compute_aggregate(
 # ---------------------------------------------------------------------------
 
 
+def apply_subset(items: list, subset_path: Path, dataset: str) -> list:
+    """Keep only the items whose ids the subset file lists for ``dataset``.
+
+    The file is ``{dataset: [item_id, ...]}``. Items come back in corpus order.
+    An id the corpus no longer has is an error, never silently dropped: a
+    shrunken subset would make two runs look comparable when they are not.
+
+    Raises:
+        KeyError: The file lists no ids for ``dataset``.
+        ValueError: An id in the file is not in ``items``.
+    """
+    with open(subset_path) as f:
+        wanted = json.load(f)[dataset]
+    wanted_set = set(wanted)
+    kept = [it for it in items if it.item_id in wanted_set]
+    missing = wanted_set - {it.item_id for it in kept}
+    if missing:
+        raise ValueError(
+            f"{len(missing)} subset ids not in the {dataset} corpus, "
+            f"e.g. {sorted(missing)[:3]}"
+        )
+    return kept
+
+
 def _is_adversarial(item: BenchmarkItem) -> bool:
     """True if ``item`` is a LoCoMo adversarial (cat-5) / unanswerable question.
 
@@ -704,6 +743,8 @@ def judge_one(
     q_result: "QuestionResult",
     client,
     retry_sleep=time.sleep,
+    prompt_template=None,
+    official_judge=False,
 ) -> dict:
     """Generate an answer for ``item`` from its retrieved memories, then judge it.
 
@@ -715,6 +756,7 @@ def judge_one(
         A per-item judged-result dict.
     """
     context_texts = q_result.metadata.get("retrieved_contents", []) or []
+    context = q_result.metadata.get("retrieved_context")
     gold = (item.metadata or {}).get("answer", "") or ""
     question = item.query
     adversarial = _is_adversarial(item)
@@ -725,7 +767,13 @@ def judge_one(
     }
     try:
         generated = judge_mod.call_with_retry(
-            lambda: judge_mod.generate_answer(client, question, context_texts),
+            lambda: judge_mod.generate_answer(
+                client,
+                question,
+                context_texts,
+                context=context,
+                prompt_template=prompt_template,
+            ),
             sleep=retry_sleep,
         )
         label, raw = judge_mod.call_with_retry(
@@ -734,11 +782,31 @@ def judge_one(
         )
         base.update(
             {
+                "context": context,
                 "generated_answer": generated,
                 "judge_label": label,
                 "judge_status": "ok",
             }
         )
+        if official_judge:
+            # A failure here leaves the Mem0-judge result standing and marks
+            # only the official label missing.
+            try:
+                ok, _raw = judge_mod.call_with_retry(
+                    lambda: lme_official_judge.judge_official(
+                        client,
+                        item.item_id,
+                        str(base["question_type"]),
+                        question,
+                        str(gold),
+                        generated,
+                    ),
+                    sleep=retry_sleep,
+                )
+                base["official_label"] = "CORRECT" if ok else "WRONG"
+            except Exception as exc:  # noqa: BLE001
+                base["official_label"] = ""
+                base["official_error"] = str(exc)
     except Exception as exc:  # noqa: BLE001 - captured per-item, not fatal
         base.update(
             {
@@ -749,6 +817,31 @@ def judge_one(
             }
         )
     return base
+
+
+def compute_official_block(judged_results: list) -> dict:
+    """LongMemEval official-judge accuracy, overall and per question type.
+
+    Over the items the Mem0 judge scored (ok, non-adversarial) that also got an
+    official label; items whose official call failed are counted, not scored.
+    """
+    ok = [
+        r for r in judged_results if r["judge_status"] == "ok" and not r["adversarial"]
+    ]
+    labelled = [r for r in ok if r.get("official_label")]
+    by_type: dict = {}
+    for r in labelled:
+        by_type.setdefault(str(r.get("question_type") or "(unlabeled)"), []).append(r)
+
+    def acc(rs):
+        n = len(rs)
+        c = sum(1 for r in rs if r["official_label"] == "CORRECT")
+        return {"n": n, "n_correct": c, "accuracy": round(c / n, 4) if n else 0.0}
+
+    out = acc(labelled)
+    out["n_official_errors"] = len(ok) - len(labelled)
+    out["by_question_type"] = {qt: acc(rs) for qt, rs in sorted(by_type.items())}
+    return out
 
 
 def _judged_by_question_type(scored: list) -> dict:
@@ -1196,6 +1289,91 @@ def main():
         ),
     )
     parser.add_argument(
+        "--memory-metadata",
+        choices=("speaker-time", "none"),
+        default="speaker-time",
+        help=(
+            "What each stored turn carries beyond its text (plan "
+            "memory_hill_climb_2026_12, step 1). 'speaker-time' (default) "
+            "stores the speaker and session date on the record and gives the "
+            "answer model popoto's content rendering of them; 'none' is the "
+            "earlier bare-text arm."
+        ),
+    )
+    parser.add_argument(
+        "--answer-prompt",
+        choices=("reference", "minimal"),
+        default="reference",
+        help=(
+            "Answer prompt for --judged (plan memory_hill_climb_2026_12, step "
+            "2). 'reference' (default) tells the model how to use memory dates "
+            "and speakers and to combine memories; 'minimal' is the original "
+            "#458 prompt. The judge prompt is the same for both."
+        ),
+    )
+    parser.add_argument(
+        "--max-items",
+        type=int,
+        default=None,
+        help=(
+            "Records handed to the answer model (default: the harness's "
+            "MAX_ITEMS, 20). A harness setting: a larger budget is a gain from "
+            "the benchmark setup, not from popoto."
+        ),
+    )
+    parser.add_argument(
+        "--neighbours",
+        type=int,
+        default=0,
+        help=(
+            "ContextAssembler neighbours: add up to N turns either side of "
+            "each selected turn in its session (plan memory_hill_climb_2026_12, "
+            "step 5). Default 0."
+        ),
+    )
+    parser.add_argument(
+        "--official-judge",
+        action="store_true",
+        help=(
+            "With --judged on longmemeval-s, also grade every answer with "
+            "LongMemEval's official per-type judge (gpt-4o-2024-08-06), "
+            "reported alongside the Mem0-prompt headline (plan "
+            "memory_hill_climb_2026_12, step 3)."
+        ),
+    )
+    parser.add_argument(
+        "--no-now",
+        action="store_true",
+        help=(
+            "Do not pass the dataset's question date (LongMemEval-S) to "
+            "assemble(now=...). Measures how much of a gain is the harness "
+            "supplying 'today'. LoCoMo never has one."
+        ),
+    )
+    parser.add_argument(
+        "--subset",
+        type=Path,
+        default=None,
+        help=(
+            "Restrict the run to the question ids listed for this dataset in a "
+            "subset file (JSON: {dataset: [item_id, ...]}), e.g. "
+            "tests/benchmarks/fixtures/hill_climb_subset.json. Applied to the "
+            "full parsed item list; overrides --limit/--sample/--question-type. "
+            "A frozen subset keeps every step of a comparison on the same "
+            "questions even if the sampler changes."
+        ),
+    )
+    parser.add_argument(
+        "--judge-workers",
+        type=int,
+        default=1,
+        help=(
+            "With --judged, number of concurrent generate+judge calls "
+            "(default 1). Retrieval stays serial; only the LLM stage overlaps. "
+            "Does not change any score."
+        ),
+    )
+    parser.add_argument(
         "--judge-error-threshold",
         type=float,
         default=0.25,
@@ -1262,6 +1440,10 @@ def main():
     )
     args = parser.parse_args()
 
+    if args.official_judge and (not args.judged or args.dataset != "longmemeval-s"):
+        logger.error("--official-judge needs --judged and --dataset longmemeval-s")
+        return 1
+
     # Judged mode is a factual-match judge over retrieved *content*; the vector
     # diagnostic path holds no hydrated content, so reject it up front (#458).
     if args.judged and args.retrieval_mode == "vector":
@@ -1323,7 +1505,7 @@ def _run_benchmark(args, bench_db):
     if args.question_type:
         wanted_types = {t.strip() for t in str(args.question_type).split(",")}
 
-    load_limit = None if wanted_types else args.limit
+    load_limit = None if (wanted_types or args.subset) else args.limit
 
     # Select dataset adapter
     if args.dataset == "longmemeval-s":
@@ -1375,7 +1557,14 @@ def _run_benchmark(args, bench_db):
             )
         )
 
-    if wanted_types:
+    if args.subset is not None:
+        try:
+            items = apply_subset(items, args.subset, args.dataset)
+        except (OSError, ValueError, KeyError) as e:
+            logger.error("Subset unusable: %s", e)
+            return 1
+        logger.info("subset %s: %d items", args.subset, len(items))
+    elif wanted_types:
         from tests.benchmarks.datasets.sampling import sample_items
 
         n_before = len(items)
@@ -1428,6 +1617,7 @@ def _run_benchmark(args, bench_db):
     # if no API key / openai — a missing key is NOT a failure (#458 requirement 5,
     # mirroring hybrid's model-download posture).
     judge_client = None
+    key_usage_before = None
     if args.judged:
         # Size the estimate by --limit, or the dataset's full size when unlimited
         # (so a full run shows the real ~$0.8, not ~$0).
@@ -1457,6 +1647,20 @@ def _run_benchmark(args, bench_db):
             est["usd_per_item"],
         )
         judge_client = judge_mod.build_openai_client()
+        key_usage_before = judge_mod.openrouter_key_usage()
+
+    answer_template = judge_mod.ANSWER_PROMPTS[args.answer_prompt]
+    assembler_options = {}
+    if args.max_items:
+        assembler_options["max_items"] = args.max_items
+    if args.neighbours:
+        assembler_options["neighbours"] = args.neighbours
+    judge_pool = None
+    judge_futures = []
+    if judge_client is not None and args.judge_workers > 1:
+        from concurrent.futures import ThreadPoolExecutor
+
+        judge_pool = ThreadPoolExecutor(max_workers=args.judge_workers)
 
     total_start = time.monotonic()
     results = []
@@ -1479,6 +1683,9 @@ def _run_benchmark(args, bench_db):
             extraction_provider=extraction_provider,
             extraction_stats=extraction_stats,
             supersession_arm=args.supersession,
+            memory_metadata=args.memory_metadata,
+            use_now=not args.no_now,
+            assembler_options=assembler_options,
         )
         results.append(q_result)
 
@@ -1486,7 +1693,27 @@ def _run_benchmark(args, bench_db):
         # have no retrieved content to answer from; they are counted as
         # judged-skipped by compute_judged_block via n_total - n_judged).
         if judge_client is not None and q_result.status == "ok":
-            judged_results.append(judge_one(item, q_result, judge_client))
+            if judge_pool is not None:
+                judge_futures.append(
+                    judge_pool.submit(
+                        judge_one,
+                        item,
+                        q_result,
+                        judge_client,
+                        prompt_template=answer_template,
+                        official_judge=args.official_judge,
+                    )
+                )
+            else:
+                judged_results.append(
+                    judge_one(
+                        item,
+                        q_result,
+                        judge_client,
+                        prompt_template=answer_template,
+                        official_judge=args.official_judge,
+                    )
+                )
 
         if q_result.status == "ok":
             logger.debug(
@@ -1505,6 +1732,12 @@ def _run_benchmark(args, bench_db):
                 q_result.status,
                 q_result.error,
             )
+
+    if judge_pool is not None:
+        # judge_one never raises (errors are captured per item), so result()
+        # only waits.
+        judged_results.extend(f.result() for f in judge_futures)
+        judge_pool.shutdown()
 
     total_elapsed = time.monotonic() - total_start
     logger.info("Benchmark complete: %d questions in %.1fs", n_processed, total_elapsed)
@@ -1536,11 +1769,31 @@ def _run_benchmark(args, bench_db):
     # Attach judged block + judge identity, and merge per-item judged fields into
     # the retrieval question detail so recall and judged accuracy sit side by side
     # in the artifact (never fused into one ranking — #453).
+    aggregate["memory_metadata"] = args.memory_metadata
+    aggregate["assembler_options"] = assembler_options
+    aggregate["now_passed"] = not args.no_now and args.memory_metadata != "none"
     judged_block = None
     if args.judged:
         judged_block = compute_judged_block(judged_results, s["n_total"])
-        aggregate["judge"] = judge_mod.judge_identity()
+        aggregate["judge"] = judge_mod.judge_identity(args.answer_prompt)
         aggregate["judged"] = judged_block
+        if args.official_judge:
+            aggregate["official_judge"] = lme_official_judge.identity()
+            judged_block["official"] = compute_official_block(judged_results)
+        ledger = getattr(judge_client, "ledger", None)
+        if ledger is not None:
+            usage = ledger.to_dict()
+            key_usage_after = judge_mod.openrouter_key_usage()
+            usage["key_usage_before_usd"] = key_usage_before
+            usage["key_usage_after_usd"] = key_usage_after
+            usage["key_usage_delta_usd"] = (
+                round(key_usage_after - key_usage_before, 6)
+                if key_usage_before is not None and key_usage_after is not None
+                else None
+            )
+            aggregate["judge_usage"] = usage
+        if args.subset is not None:
+            aggregate["subset"] = str(args.subset)
         by_item = {r["item_id"]: r for r in judged_results}
         for q in aggregate["questions"]:
             jr = by_item.get(q["item_id"])
@@ -1550,6 +1803,8 @@ def _run_benchmark(args, bench_db):
                     "judge_status": jr.get("judge_status", ""),
                     "adversarial": jr.get("adversarial", False),
                     "generated_answer": jr.get("generated_answer", ""),
+                    "context": jr.get("context"),
+                    "official_label": jr.get("official_label"),
                 }
 
     # Print summary table
@@ -1622,6 +1877,20 @@ def _run_benchmark(args, bench_db):
         )
         print(f"    Judge errors      : {judged_block['n_judge_errors']}")
         print(f"    Adversarial excl. : {judged_block['n_adversarial_excluded']}")
+        if "official" in judged_block:
+            o = judged_block["official"]
+            print(
+                f"    Official LME judge: {o['accuracy']:.4f} "
+                f"({o['n_correct']}/{o['n']}, errors {o['n_official_errors']})"
+            )
+        if "judge_usage" in aggregate:
+            u = aggregate["judge_usage"]
+            print(
+                f"    Measured cost     : ${u['cost_usd']:.4f} over {u['calls']} "
+                f"calls (missing cost on {u['cost_missing_calls']}); key delta "
+                f"{u['key_usage_delta_usd']}"
+            )
+            print(f"    Providers         : {u['providers']}")
     print("=" * 60)
 
     # Save reports

@@ -170,10 +170,69 @@ assembler = ContextAssembler(
 
 [`SubconsciousMemory`](../guides/subconscious-memory-recipe.md) defaults to `"content"`; `ContextAssembler` keeps `"structured"` so existing call sites are untouched.
 
+#### Who said it and when (`speaker_field`, `time_field`, `now`)
+
+A memory taken from a conversation is often unanswerable without its speaker and date: "I adopted a puppy last Saturday" says neither who nor when. `DefaultMemory` has two optional fields for them, `speaker` and `occurred_at` (when the event happened, distinct from the `relevance` decay clock), and `"content"` renders whichever a record holds before its text:
+
+```
+- [2023-05-08 Mon] Alex: I adopted a puppy last Saturday
+- Sam: Congrats!
+- a memory with neither field set renders exactly as before
+```
+
+Rendering is opt-in by declaration, never inferred from field names: `DefaultMemory` declares `_memory_speaker_field = "speaker"` and `_memory_time_field = "occurred_at"`, and any other model renders them only when it declares the same attributes or passes `speaker_field=` / `time_field=` to the constructor. A model that merely has its own `speaker` field renders as it always did. `occurred_at` should be an aware UTC datetime; the date is rendered in UTC with its weekday, so "last Saturday" can be resolved against it. A naive datetime is rendered as given; epoch seconds and `date`s are accepted; any other value renders as its string.
+
+`assemble(..., now=datetime.now(timezone.utc))` opens the `"content"` block with `Current date: 2026-12-18 Fri`, so the model can turn "three weeks ago" into a date. It is ignored by the other formats, which downstream code may parse. Passing `now` makes the rendered block change once a day; leave it out when [replay stability](prompt-cache-efficiency.md#4-the-injected-block-is-a-pure-function-of-query-and-store) matters more.
+
+Measured on LoCoMo and LongMemEval-S (judged answer accuracy, `gpt-4o-mini`), storing speakers and dates and rendering them this way is the largest single gain popoto's memory has shown on those benchmarks; see [Benchmarks](../benchmarks.md).
+
 !!! tip "`\"content\"` is also the replay-stable choice"
     The other three formats serialize every non-null field, which on a memory model means decay scores, confidence, and access counts — values that change between turns. The same query then renders different bytes on a retry, fork, or resume, and a prompt cache keyed on an exact prefix treats that as a miss.
 
     `"content"` carries no scores, so the block is stable under replay. Ranking may still depend on wall clock; what must not vary is the rendered text. See [Prompt Cache Efficiency](prompt-cache-efficiency.md#4-the-injected-block-is-a-pure-function-of-query-and-store).
+
+#### The turns around a match (`neighbours`)
+
+In a conversation the line that matches a question's words is often not the line that answers it: "What did you paint last weekend?" matches a question about painting, and the answer is the reply, "A sunset over the lake." `neighbours=N` adds up to `N` records either side of each selected record in its thread, rendered next to it in thread order:
+
+```python
+assembler = ContextAssembler(
+    model_class=DefaultMemory,
+    score_weights={"relevance": 1.0},
+    output_format="content",
+    neighbours=1,
+)
+```
+
+A thread is the records sharing a `thread_field` value in the same partition (`agent_id`), ordered by `order_field`. `DefaultMemory` declares `thread` (an `IndexedField`, so a thread reads back without a scan) and orders by `occurred_at`; set both when you save conversational memories. A record missing either value gets no neighbours, other agents' and other threads' records are never pulled in, records excluded by validity or `exclude_keys` stay excluded, neighbours outside the `tags` scope or denied by `record_gate` (which denies on error) are left out, and with `max_tokens` a neighbour is added only while it fits. Neighbours follow the ranked records in `AssemblyResult.records`; they are context for a match, not matches. Off by default, because it multiplies the context: `neighbours=1` turns 20 selected turns into about 50.
+
+Each `assemble()` reads every record of each thread a selected record belongs to, once per thread. That is cheap for conversations of a few hundred messages; a store that keeps one very long conversation under a single thread value pays that read on every call, so split long conversations into threads (a session, a day) before turning `neighbours` on.
+
+On LoCoMo, `neighbours=1` lifted judged accuracy more than handing the model the same number of extra top-ranked turns did; see [Benchmarks](../benchmarks.md).
+
+#### Answering from the assembled context
+
+How the model is told to use the memories matters as much as which memories it gets. In popoto's judged benchmark runs the most common wrong answer was a refusal ("I don't have that information") with the evidence sitting in the context, because the answer had to be put together from more than one memory or a relative date had to be resolved. This is the prompt the benchmark harness uses, and a reasonable starting point for your own; `{context}` is `result.formatted` from a `"content"` assembly:
+
+```text
+You are answering a question from memories of past conversations. Each memory may begin with the date it happened, in brackets, and the name of who said it. The memories may begin with the current date.
+
+Memories:
+{context}
+
+Question: {question}
+
+How to answer:
+- Use only the memories as your source of facts.
+- Attribute facts to the right person: "I" in a memory is that memory's speaker. When the question says "I" or "my", it means the user asking.
+- Resolve relative times ("yesterday", "last week", "next month") against the date of the memory they appear in, and answer with the resulting date or period. Work out durations and "how long ago" from the dates given.
+- If the answer is spread over several memories, combine all of them: list, count, add up or compare across them, counting each thing once.
+- If memories disagree, the most recent one is current, unless the question asks about an earlier time.
+- If the question asks what someone would like, prefer or do, infer it from what the memories show about them.
+- Answer concisely. Say you do not have the information only if no memory is relevant to the question.
+```
+
+On LoCoMo it lifted judged accuracy by about 12 points over a minimal "answer only from these memories, or say you don't know" prompt, with the same retrieved memories (`gpt-4o-mini`; see [Benchmarks](../benchmarks.md)). That gain belongs to the prompt, not to retrieval.
 
 ### Injection suppression: `exclude_keys`
 

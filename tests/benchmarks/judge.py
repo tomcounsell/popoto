@@ -95,11 +95,12 @@ Do NOT include both CORRECT and WRONG in your response, or it will break the eva
 
 Just return the label CORRECT or WRONG in a json format with the key as "label"."""
 
-#: Answer-generation prompt. Not part of the pinned *judge* protocol, but pinned
-#: here (and hashed into the artifact) for reproducibility. Instructs a grounded,
-#: concise answer from the retrieved memories, and to admit when the answer is
-#: not present — so unanswerable/adversarial items are not force-answered.
-ANSWER_GENERATION_PROMPT = """\
+#: The first answer prompt (#458), kept so earlier artifacts can be reproduced
+#: with ``--answer-prompt minimal``. Grounded and concise, but it never tells
+#: the model how to use dates or speakers, and its "say you do not have that
+#: information" clause made the model refuse whenever the answer had to be
+#: put together from more than one memory.
+MINIMAL_ANSWER_PROMPT = """\
 You are a helpful assistant answering a question using ONLY the memories below, \
 which are excerpts retrieved from a user's prior conversations.
 
@@ -112,6 +113,46 @@ Answer the question as concisely as possible using only the information in the \
 memories. If the memories do not contain the information needed to answer, say \
 you do not have that information. Do not invent facts that are not supported by \
 the memories."""
+
+#: Reference prompt for answering from assembled memories (plan
+#: memory_hill_climb_2026_12, step 2). Harness, not popoto: it changes how the
+#: answer model *uses* what popoto retrieved, and docs/features/
+#: context-assembler.md recommends the same text to users. Written from the
+#: failure classes seen in judged runs (relative dates left unresolved, facts
+#: spread over several memories not combined, refusals when the evidence was
+#: present), never from benchmark questions. Not part of the pinned judge
+#: protocol; its SHA-256 goes in every artifact.
+ANSWER_GENERATION_PROMPT = """\
+You are answering a question from memories of past conversations. Each memory \
+may begin with the date it happened, in brackets, and the name of who said it. \
+The memories may begin with the current date.
+
+Memories:
+{context}
+
+Question: {question}
+
+How to answer:
+- Use only the memories as your source of facts.
+- Attribute facts to the right person: "I" in a memory is that memory's \
+speaker. When the question says "I" or "my", it means the user asking.
+- Resolve relative times ("yesterday", "last week", "next month") against the \
+date of the memory they appear in, and answer with the resulting date or \
+period. Work out durations and "how long ago" from the dates given.
+- If the answer is spread over several memories, combine all of them: list, \
+count, add up or compare across them, counting each thing once.
+- If memories disagree, the most recent one is current, unless the question \
+asks about an earlier time.
+- If the question asks what someone would like, prefer or do, infer it from \
+what the memories show about them.
+- Answer concisely. Say you do not have the information only if no memory is \
+relevant to the question."""
+
+#: Selectable answer prompts (``run_external.py --answer-prompt``).
+ANSWER_PROMPTS = {
+    "reference": ANSWER_GENERATION_PROMPT,
+    "minimal": MINIMAL_ANSWER_PROMPT,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -145,28 +186,150 @@ class JudgeProtocol(Protocol):
         ...
 
 
+#: OpenRouter's OpenAI-compatible endpoint. Used when ``OPENROUTER_API_KEY`` is
+#: set, so the climb's runs bill to one key whose spend is readable.
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+#: The one upstream provider allowed to serve a call. OpenRouter can route
+#: ``openai/gpt-4o-mini`` to more than one upstream, and a re-routed call is a
+#: different model deployment, so judged scores would not be comparable across
+#: runs. Requests pin it with fallbacks off; a call served by anyone else is
+#: raised as an error (the per-item caller records it as a judge error).
+OPENROUTER_PROVIDER = "OpenAI"
+
+
+class ServedByWrongProviderError(RuntimeError):
+    """Raised when OpenRouter reports a provider other than the pinned one."""
+
+
+class UsageLedger:
+    """Per-run tally of LLM calls, tokens, measured cost and served providers.
+
+    ``cost_usd`` sums only costs the endpoint reported. A call whose response
+    carried no cost is counted in ``cost_missing_calls`` and never added as 0,
+    so a total with missing calls is visibly incomplete rather than low.
+    Thread-safe: the judged stage may run calls concurrently.
+    """
+
+    def __init__(self) -> None:
+        import threading
+
+        self._lock = threading.Lock()
+        self.calls = 0
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
+        self.cost_usd = 0.0
+        self.cost_missing_calls = 0
+        self.providers: dict = {}
+
+    def record(self, *, prompt_tokens, completion_tokens, cost, provider) -> None:
+        with self._lock:
+            self.calls += 1
+            self.prompt_tokens += int(prompt_tokens or 0)
+            self.completion_tokens += int(completion_tokens or 0)
+            if cost is None:
+                self.cost_missing_calls += 1
+            else:
+                self.cost_usd += float(cost)
+            key = provider or "(unreported)"
+            self.providers[key] = self.providers.get(key, 0) + 1
+
+    def to_dict(self) -> dict:
+        with self._lock:
+            return {
+                "calls": self.calls,
+                "prompt_tokens": self.prompt_tokens,
+                "completion_tokens": self.completion_tokens,
+                "cost_usd": round(self.cost_usd, 6),
+                "cost_missing_calls": self.cost_missing_calls,
+                "cost_complete": self.cost_missing_calls == 0,
+                "providers": dict(self.providers),
+            }
+
+
 class _OpenAIAdapter:
-    """Adapts an ``openai.OpenAI`` client to :class:`JudgeProtocol`."""
+    """Adapts an ``openai.OpenAI`` client to :class:`JudgeProtocol`.
 
-    def __init__(self, client) -> None:
+    With ``openrouter=True`` the pinned model ids are mapped to OpenRouter's
+    ``openai/`` namespace, every request pins :data:`OPENROUTER_PROVIDER` with
+    fallbacks off and asks for usage accounting, and the served provider is
+    checked. Either way, each call's usage is recorded in :attr:`ledger`.
+    """
+
+    def __init__(self, client, *, openrouter: bool = False) -> None:
         self._client = client
+        self._openrouter = openrouter
+        self.ledger = UsageLedger()
+        self.endpoint = OPENROUTER_BASE_URL if openrouter else "openai"
 
-    def chat(self, model: str, messages: List[dict], temperature: float) -> str:
+    def chat(
+        self,
+        model: str,
+        messages: List[dict],
+        temperature: float,
+        max_tokens: int | None = None,
+    ) -> str:
+        kwargs: dict = {}
+        if max_tokens is not None:
+            kwargs["max_tokens"] = max_tokens
+        if self._openrouter:
+            model = model if "/" in model else f"openai/{model}"
+            kwargs["extra_body"] = {
+                "provider": {
+                    "order": [OPENROUTER_PROVIDER],
+                    "allow_fallbacks": False,
+                },
+                "usage": {"include": True},
+            }
         resp = self._client.chat.completions.create(
             model=model,
             messages=messages,
             temperature=temperature,
+            **kwargs,
         )
+        usage = getattr(resp, "usage", None)
+        provider = _extra(resp, "provider")
+        self.ledger.record(
+            prompt_tokens=getattr(usage, "prompt_tokens", 0) if usage else 0,
+            completion_tokens=getattr(usage, "completion_tokens", 0) if usage else 0,
+            cost=_extra(usage, "cost") if usage is not None else None,
+            provider=provider if self._openrouter else "openai",
+        )
+        if self._openrouter and provider != OPENROUTER_PROVIDER:
+            raise ServedByWrongProviderError(
+                f"call served by {provider!r}, pinned {OPENROUTER_PROVIDER!r}"
+            )
         return resp.choices[0].message.content or ""
 
 
-def is_judge_available() -> bool:
-    """True iff ``openai`` is importable AND ``OPENAI_API_KEY`` is set.
+def _extra(obj, name):
+    """Read a provider-specific field off an ``openai`` response object.
 
-    Mirrors hybrid's capability check: a missing key/library is a graceful skip,
-    not a failure.
+    OpenRouter adds fields (``provider``, ``usage.cost``) the SDK's models do
+    not declare; they land in pydantic's ``model_extra`` or as attributes.
     """
-    if not os.environ.get("OPENAI_API_KEY"):
+    if obj is None:
+        return None
+    val = getattr(obj, name, None)
+    if val is not None:
+        return val
+    extra = getattr(obj, "model_extra", None) or {}
+    return extra.get(name)
+
+
+def endpoint_name() -> str:
+    """``"openrouter"`` when ``OPENROUTER_API_KEY`` is set, else ``"openai"``."""
+    return "openrouter" if os.environ.get("OPENROUTER_API_KEY") else "openai"
+
+
+def is_judge_available() -> bool:
+    """True iff ``openai`` is importable AND an API key is set.
+
+    Either ``OPENROUTER_API_KEY`` (preferred) or ``OPENAI_API_KEY``. Mirrors
+    hybrid's capability check: a missing key/library is a graceful skip, not a
+    failure.
+    """
+    if not (os.environ.get("OPENROUTER_API_KEY") or os.environ.get("OPENAI_API_KEY")):
         return False
     try:
         import openai  # noqa: F401
@@ -176,18 +339,21 @@ def is_judge_available() -> bool:
 
 
 def build_openai_client() -> JudgeProtocol:
-    """Construct a live OpenAI-backed :class:`JudgeProtocol`.
+    """Construct a live :class:`JudgeProtocol` for the pinned models.
 
-    Lazily imports ``openai`` (optional extra) and reads ``OPENAI_API_KEY`` from
-    the environment. Call :func:`is_judge_available` first to skip gracefully.
+    Uses OpenRouter when ``OPENROUTER_API_KEY`` is set (pinned provider, usage
+    accounting), else OpenAI directly with ``OPENAI_API_KEY``. Lazily imports
+    ``openai`` (optional extra). Call :func:`is_judge_available` first to skip
+    gracefully.
 
     Raises:
         RuntimeError: If ``openai`` is not installed or no API key is set.
     """
-    if not os.environ.get("OPENAI_API_KEY"):
+    router_key = os.environ.get("OPENROUTER_API_KEY")
+    if not (router_key or os.environ.get("OPENAI_API_KEY")):
         raise RuntimeError(
-            "OPENAI_API_KEY is not set — the judged harness needs an API key. "
-            "Set it or run without --judged."
+            "Neither OPENROUTER_API_KEY nor OPENAI_API_KEY is set — the judged "
+            "harness needs an API key. Set one or run without --judged."
         )
     try:
         import openai
@@ -196,7 +362,35 @@ def build_openai_client() -> JudgeProtocol:
             "openai is required for --judged runs. Install it with: "
             "pip install -e '.[openai]'"
         ) from exc
+    if router_key:
+        return _OpenAIAdapter(
+            openai.OpenAI(base_url=OPENROUTER_BASE_URL, api_key=router_key),
+            openrouter=True,
+        )
     return _OpenAIAdapter(openai.OpenAI())
+
+
+def openrouter_key_usage() -> float | None:
+    """Return the OpenRouter key's cumulative ``usage`` in USD, or ``None``.
+
+    Read before and after a run; the delta cross-checks the summed per-call
+    cost. Anything else using the same key in the window inflates the delta,
+    so the per-call sum is the reported figure.
+    """
+    key = os.environ.get("OPENROUTER_API_KEY")
+    if not key:
+        return None
+    try:
+        import json
+        import urllib.request
+
+        req = urllib.request.Request(
+            OPENROUTER_BASE_URL + "/key", headers={"Authorization": f"Bearer {key}"}
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return float(json.load(resp)["data"]["usage"])
+    except Exception:  # noqa: BLE001 - a cross-check, never fatal
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -241,6 +435,8 @@ def generate_answer(
     client: JudgeProtocol,
     question: str,
     context_texts: List[str],
+    context: str | None = None,
+    prompt_template: str | None = None,
 ) -> str:
     """Generate an answer to ``question`` grounded in ``context_texts``.
 
@@ -250,12 +446,21 @@ def generate_answer(
         client: A :class:`JudgeProtocol` (live or fake).
         question: The benchmark question.
         context_texts: Retrieved memory texts, in rank order (top-k evidence).
+        context: The assembled context as popoto rendered it (speaker and
+            date prefixes, current-date line). Used verbatim when given;
+            otherwise ``context_texts`` are bulleted.
+        prompt_template: Answer prompt to fill; default
+            :data:`ANSWER_GENERATION_PROMPT`.
 
     Returns:
         The generated answer string (stripped).
     """
-    context = "\n".join(f"- {t}" for t in context_texts) if context_texts else "(none)"
-    prompt = ANSWER_GENERATION_PROMPT.format(context=context, question=question)
+    if not context:
+        context = (
+            "\n".join(f"- {t}" for t in context_texts) if context_texts else "(none)"
+        )
+    template = prompt_template or ANSWER_GENERATION_PROMPT
+    prompt = template.format(context=context, question=question)
     content = client.chat(
         model=GENERATION_MODEL,
         messages=[{"role": "user", "content": prompt}],
@@ -379,7 +584,7 @@ def estimate_cost(n_items: int) -> dict:
     }
 
 
-def judge_identity() -> dict:
+def judge_identity(answer_prompt: str = "reference") -> dict:
     """Return the pinned judge-identity block recorded in every judged artifact."""
     return {
         "protocol": "mem0/gam",
@@ -388,5 +593,10 @@ def judge_identity() -> dict:
         "generation_model": GENERATION_MODEL,
         "temperature": JUDGE_TEMPERATURE,
         "judge_prompt_sha256": prompt_sha256(LLM_JUDGE_PROMPT),
-        "generation_prompt_sha256": prompt_sha256(ANSWER_GENERATION_PROMPT),
+        "generation_prompt": answer_prompt,
+        "generation_prompt_sha256": prompt_sha256(ANSWER_PROMPTS[answer_prompt]),
+        "endpoint": endpoint_name(),
+        "provider_pin": (
+            OPENROUTER_PROVIDER if endpoint_name() == "openrouter" else None
+        ),
     }

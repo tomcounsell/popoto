@@ -1114,14 +1114,15 @@ class TestSessionDateParsing:
                 value = turn["session_date"]
                 assert value is None or isinstance(value, float)
 
-    def test_locomo_turns_have_no_session_date_and_are_tolerated(self):
-        """LoCoMo carries no per-session dates; the key is simply absent, and
-        every producer-side consumer treats that the same as an unparseable
-        LME date via ``.get(...)`` -> ``None``."""
+    def test_locomo_turns_carry_their_session_date(self):
+        """LoCoMo's ``session_N_date_time`` strings were dropped before the
+        hill climb's step 1 (plan memory_hill_climb_2026_12); every turn now
+        carries its session's date as an epoch float (UTC), the same shape
+        as LongMemEval-S."""
         items = list(iter_locomo(fixture_path=LOCOMO_FIXTURE))
         for item in items:
             for turn in item.history:
-                assert turn.get("session_date") is None
+                assert isinstance(turn.get("session_date"), float)
 
     def test_out_of_range_year_returns_none_not_overflowerror(self):
         """Regression (#692 review, finding 2): ``time.strptime`` accepts a
