@@ -20,7 +20,7 @@ the turns it came from. The turns are never changed.
 `ContextAssembler` uses facts as better things to match on: when a fact is
 selected, the turns it came from take its place in the context. On the memory
 benchmarks this lifted judged accuracy on LoCoMo and did not hurt
-LongMemEval-S, where showing the fact text itself did worse
+LongMemEval-S; showing the fact text itself instead did worse on LoCoMo
 ([Benchmarks](../benchmarks.md)).
 
 ## Using it
