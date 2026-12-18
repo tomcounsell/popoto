@@ -647,20 +647,24 @@ class ExternalScenario(Scenario):
             self._assembler = ContextAssembler(
                 model_class=self._model_class,
                 score_weights=BASELINE_SCORE_WEIGHTS,
-                max_items=MAX_ITEMS,
+                max_items=self._assembler_options.get("max_items", MAX_ITEMS),
                 retrieval_mode="auto",
                 graph_traversal_relationship_fields=["prev_turn"],
                 output_format="content",
-                **self._assembler_options,
+                **{
+                    k: v for k, v in self._assembler_options.items() if k != "max_items"
+                },
             )
         else:
             self._assembler = ContextAssembler(
                 model_class=self._model_class,
                 score_weights=BASELINE_SCORE_WEIGHTS,
-                max_items=MAX_ITEMS,
+                max_items=self._assembler_options.get("max_items", MAX_ITEMS),
                 retrieval_mode="auto",
                 output_format="content",
-                **self._assembler_options,
+                **{
+                    k: v for k, v in self._assembler_options.items() if k != "max_items"
+                },
             )
 
         prev_by_session: Dict[str, Any] = {}

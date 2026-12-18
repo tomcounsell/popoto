@@ -1321,6 +1321,16 @@ def main():
         ),
     )
     parser.add_argument(
+        "--max-items",
+        type=int,
+        default=None,
+        help=(
+            "Records handed to the answer model (default: the harness's "
+            "MAX_ITEMS, 20). A harness setting: a larger budget is a gain from "
+            "the benchmark setup, not from popoto."
+        ),
+    )
+    parser.add_argument(
         "--time-order",
         action="store_true",
         help=(
@@ -1652,6 +1662,8 @@ def _run_benchmark(args, bench_db):
         assembler_options["max_per_thread"] = args.max_per_thread
     if args.time_order:
         assembler_options["time_order"] = True
+    if args.max_items:
+        assembler_options["max_items"] = args.max_items
     judge_pool = None
     judge_futures = []
     if judge_client is not None and args.judge_workers > 1:
