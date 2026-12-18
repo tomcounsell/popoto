@@ -607,3 +607,15 @@ def test_assembler_options_reach_the_assembler():
         if line.startswith("- [")
     ]
     assert dates == sorted(dates)
+
+
+def test_neighbours_option_adds_session_turns():
+    item = _locomo_item()
+    base = ExternalScenario(item, assembler_options={"max_items": 1}).execute()
+    sc = ExternalScenario(item, assembler_options={"max_items": 1, "neighbours": 1})
+    res = sc.execute()
+    assert len(res.metadata["retrieved_contents"]) > len(
+        base.metadata["retrieved_contents"]
+    )
+    indexes = sorted(r.turn_index for r in sc._saved_records if r.thread == "session_1")
+    assert indexes == list(range(len(indexes)))

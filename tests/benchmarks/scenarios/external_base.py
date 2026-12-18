@@ -216,10 +216,12 @@ def _memory_meta_fields() -> dict:
     return {
         "speaker": popoto.StringField(null=True, default=None),
         "occurred_at": popoto.DatetimeField(null=True, default=None),
-        "thread": popoto.StringField(null=True, default=None),
+        "thread": popoto.IndexedField(null=True, default=None),
+        "turn_index": popoto.IntField(null=True, default=None),
         "_memory_speaker_field": "speaker",
         "_memory_time_field": "occurred_at",
         "_memory_thread_field": "thread",
+        "_memory_order_field": "turn_index",
     }
 
 
@@ -669,10 +671,15 @@ class ExternalScenario(Scenario):
 
         prev_by_session: Dict[str, Any] = {}
 
+        turn_counters: Dict[str, int] = {}
         for turn in self._ordered_history():
             content = turn.get("content", "")
             if not content or not content.strip():
                 continue  # Skip empty / image-only turns
+            # Position within the session, for neighbour expansion.
+            _sid = turn.get("session_id", "")
+            turn_index = turn_counters.get(_sid, 0)
+            turn_counters[_sid] = turn_index + 1
 
             session_id = turn.get("session_id", "")
             turn_id = turn.get("turn_id", "")
@@ -706,6 +713,7 @@ class ExternalScenario(Scenario):
                     )
                     if self._memory_metadata == "speaker-time":
                         instance_kwargs.update(_speaker_time_kwargs(turn))
+                        instance_kwargs["turn_index"] = turn_index
                     if self._supersession_arm != "none" and session_date is not None:
                         # ValidityField.on_save uses a numeric field value as
                         # this record's OWN valid_from; a defaulted (unset)

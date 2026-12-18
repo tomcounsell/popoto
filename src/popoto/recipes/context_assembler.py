@@ -1665,6 +1665,20 @@ class ContextAssembler:
             first; ``AssemblyResult.records`` stays in rank order. Lets the
             reader follow a sequence of events and work out what came first.
             Default False.
+        neighbours: For each selected record, also include up to this many
+            records either side of it in its thread (same partition, same
+            ``thread_field`` value), ordered by ``order_field``. A reply
+            often holds the answer to the line that matched the query ("What
+            did you paint?" / "A sunset."), and only one of the two matches
+            the words of a question. Neighbours follow the ranked records in
+            ``AssemblyResult.records`` and are rendered next to their anchor,
+            in thread order; with ``max_tokens`` they are admitted only while
+            they fit. Needs ``thread_field`` and ``order_field``; a record
+            missing either value gets none. Default 0 (off).
+        order_field: Field giving a record's position within its thread (an
+            int sequence number or a time). Default ``None`` — taken from the
+            model class's ``_memory_order_field`` (``DefaultMemory`` declares
+            ``"occurred_at"``).
         token_counter: Optional ``callable(serialized_text: str) -> int``.
             Receives the exact serialized per-record string the formatter
             emits for the active ``output_format`` (never the record
@@ -1736,6 +1750,8 @@ class ContextAssembler:
         thread_field: str | None = None,
         max_per_thread: int | None = None,
         time_order: bool = False,
+        neighbours: int = 0,
+        order_field: str | None = None,
     ):
         self.model_class = model_class
         self.score_weights = score_weights
@@ -1857,6 +1873,12 @@ class ContextAssembler:
             raise ValueError("max_per_thread must be a positive int or None")
         self.max_per_thread = int(max_per_thread) if max_per_thread else None
         self.time_order = bool(time_order)
+        self._order_field_name = self._resolve_memory_field(
+            model_class, order_field, "_memory_order_field", "order_field"
+        )
+        if int(neighbours) < 0:
+            raise ValueError("neighbours must be >= 0")
+        self.neighbours = int(neighbours)
 
         # Confidence-gate construction-time validation (issue #463). The gate
         # is opt-in — no-op unless confidence_gate_threshold is set — but
@@ -2171,6 +2193,96 @@ class ContextAssembler:
         if excluded_keys is None:
             return records
         return [r for r in records if _get_key(r) not in excluded_keys]
+
+    def _thread_records(self, thread_value: Any, filters: dict[str, Any]) -> list[Any]:
+        """Every record in one thread of the current partition, in thread order."""
+        thread_field = self._thread_field_name or ""
+        order_field = self._order_field_name or ""
+        try:
+            records = list(
+                self.model_class.query.filter(**filters, **{thread_field: thread_value})
+            )
+        except OUTAGE_ERRORS:
+            raise
+        except Exception as e:
+            logger.warning("neighbour lookup failed for thread %r: %s", thread_value, e)
+            return []
+        keyed: list[tuple[float, Any]] = []
+        for r in records:
+            k = _time_sort_key(getattr(r, order_field, None))
+            if k is not None:
+                keyed.append((k, r))
+        keyed.sort(key=lambda kr: kr[0])
+        return [r for _, r in keyed]
+
+    def _expand_neighbours(
+        self,
+        selected: list[Any],
+        filters: dict[str, Any],
+        total_tokens: int,
+        excluded_keys: set[str] | None,
+    ) -> tuple[dict[str, list[tuple[Any, str]]], int]:
+        """Neighbours per selected record key: ``{anchor_key: [(record, text)]}``.
+
+        Threads are loaded once each. A neighbour already selected, already
+        added for another anchor, or excluded (validity / ``exclude_keys``)
+        is skipped. With ``max_tokens`` a neighbour is admitted only if it
+        fits in what is left of the budget.
+        """
+        thread_field = self._thread_field_name or ""
+        order_field = self._order_field_name or ""
+        seen = {_get_key(r) for r in selected}
+        cache: dict[Any, list[Any]] = {}
+        out: dict[str, list[tuple[Any, str]]] = {}
+        for anchor in selected:
+            thread = getattr(anchor, thread_field, None)
+            pos_key = _time_sort_key(getattr(anchor, order_field, None))
+            if thread is None or thread == "" or pos_key is None:
+                continue
+            if thread not in cache:
+                cache[thread] = self._thread_records(thread, filters)
+            ordered = cache[thread]
+            keys = [_get_key(r) for r in ordered]
+            akey = _get_key(anchor)
+            if akey not in keys:
+                continue
+            i = keys.index(akey)
+            lo, hi = max(0, i - self.neighbours), i + self.neighbours + 1
+            group: list[tuple[Any, str]] = []
+            for r, k in zip(ordered[lo:hi], keys[lo:hi]):
+                if k in seen or (excluded_keys and k in excluded_keys):
+                    continue
+                tokens, text = self._count_record_tokens(r)
+                if self.max_tokens is not None and (
+                    total_tokens + tokens > self.max_tokens
+                ):
+                    continue
+                total_tokens += tokens
+                seen.add(k)
+                group.append((r, text))
+            if group:
+                out[akey] = group
+        return out, total_tokens
+
+    def _with_neighbours(
+        self,
+        selected: list[Any],
+        serialized: list[str],
+        slices: dict[str, list[tuple[Any, str]]],
+    ) -> list[str]:
+        """Each anchor followed by its neighbours, the group in thread order."""
+        order_field = self._order_field_name or ""
+
+        def position(rt: tuple[Any, str]) -> float:
+            return _time_sort_key(getattr(rt[0], order_field, None)) or 0.0
+
+        out: list[str] = []
+        for anchor, text in zip(selected, serialized):
+            group = [(anchor, text)] + slices.get(_get_key(anchor), [])
+            if len(group) > 1:
+                group.sort(key=position)
+            out.extend(t for _, t in group)
+        return out
 
     @staticmethod
     def _resolve_memory_field(
@@ -2576,6 +2688,21 @@ class ContextAssembler:
                 total_tokens += tokens
                 selected_serialized.append(serialized)
 
+        # --- Neighbour expansion (opt-in) ---
+        # Records adjacent to a selected one in its thread. Added after the
+        # ranked selection, within the token budget, and never counted as
+        # pull/push results (they are context for an anchor, not matches).
+        neighbour_slices: dict[str, list[tuple[Any, str]]] = {}
+        if (
+            self.neighbours
+            and self._thread_field_name
+            and self._order_field_name
+            and selected
+        ):
+            neighbour_slices, total_tokens = self._expand_neighbours(
+                selected, filters, total_tokens, excluded_valid_keys
+            )
+
         # Identify proactive records in final selection
         proactive = [r for r in selected if _get_key(r) in push_keys]
 
@@ -2629,6 +2756,13 @@ class ContextAssembler:
             emitted = _time_ordered(
                 selected, selected_serialized, self._time_field_name
             )
+        if neighbour_slices:
+            emitted = self._with_neighbours(
+                selected, selected_serialized, neighbour_slices
+            )
+            selected = selected + [
+                r for group in neighbour_slices.values() for r, _ in group
+            ]
         formatted = compose(emitted)
         if now is not None and self.output_format == "content":
             # The present, so relative times in memories ("yesterday", "last

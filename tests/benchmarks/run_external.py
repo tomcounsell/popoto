@@ -1331,6 +1331,16 @@ def main():
         ),
     )
     parser.add_argument(
+        "--neighbours",
+        type=int,
+        default=0,
+        help=(
+            "ContextAssembler neighbours: add up to N turns either side of "
+            "each selected turn in its session (plan memory_hill_climb_2026_12, "
+            "step 5). Default 0."
+        ),
+    )
+    parser.add_argument(
         "--time-order",
         action="store_true",
         help=(
@@ -1664,6 +1674,8 @@ def _run_benchmark(args, bench_db):
         assembler_options["time_order"] = True
     if args.max_items:
         assembler_options["max_items"] = args.max_items
+    if args.neighbours:
+        assembler_options["neighbours"] = args.neighbours
     judge_pool = None
     judge_futures = []
     if judge_client is not None and args.judge_workers > 1:

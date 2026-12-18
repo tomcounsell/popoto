@@ -54,10 +54,12 @@ Field choices and why:
     ``"content"`` format renders it (``[2023-05-08 Mon] text``), so relative
     dates in the memory ("last Saturday") and questions about when can be
     answered. Store aware UTC datetimes.
-``thread`` (StringField, optional)
+``thread`` (IndexedField, optional)
     The conversation, session or document a memory came from. Unset by
     default; ``ContextAssembler(max_per_thread=N)`` uses it to keep one
-    thread from filling the whole context.
+    thread from filling the whole context, and ``neighbours=N`` to add the
+    messages around a match (ordered by ``occurred_at``). Indexed so a
+    thread can be read back without a scan.
 
 ``NeverRecordMixin``
     The never-record firewall (#561). Included where ``WriteFilterMixin``
@@ -108,7 +110,13 @@ from ..fields.co_occurrence_field import CoOccurrenceField
 from ..fields.confidence_field import ConfidenceField
 from ..fields.datetime_field import DatetimeField
 from ..fields.decaying_sorted_field import DecayingSortedField
-from ..fields.shortcuts import AutoKeyField, FloatField, KeyField, StringField
+from ..fields.shortcuts import (
+    AutoKeyField,
+    FloatField,
+    IndexedField,
+    KeyField,
+    StringField,
+)
 from ..models.base import Model
 from ..privacy.never_record import NeverRecordMixin
 
@@ -171,7 +179,7 @@ class DefaultMemory(NeverRecordMixin, AccessTrackerMixin, Model):
     associations = CoOccurrenceField()
     speaker = StringField(null=True, default=None)
     occurred_at = DatetimeField(null=True, default=None)
-    thread = StringField(null=True, default=None)
+    thread = IndexedField(null=True, default=None)
 
     #: Fields ``ContextAssembler`` renders before the text in its
     #: ``"content"`` output (``- [2023-05-08 Mon] Alex: text``), and the
@@ -181,6 +189,7 @@ class DefaultMemory(NeverRecordMixin, AccessTrackerMixin, Model):
     _memory_speaker_field = "speaker"
     _memory_time_field = "occurred_at"
     _memory_thread_field = "thread"
+    _memory_order_field = "occurred_at"
 
     #: Cap on records per ``agent_id``. See ``Defaults`` for the rationale.
     _max_records_per_agent = Defaults.DEFAULT_MEMORY_MAX_RECORDS_PER_AGENT
