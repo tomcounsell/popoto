@@ -386,6 +386,7 @@ def generate_answer(
     client: JudgeProtocol,
     question: str,
     context_texts: List[str],
+    context: str | None = None,
 ) -> str:
     """Generate an answer to ``question`` grounded in ``context_texts``.
 
@@ -395,11 +396,17 @@ def generate_answer(
         client: A :class:`JudgeProtocol` (live or fake).
         question: The benchmark question.
         context_texts: Retrieved memory texts, in rank order (top-k evidence).
+        context: The assembled context as popoto rendered it (speaker and
+            date prefixes, current-date line). Used verbatim when given;
+            otherwise ``context_texts`` are bulleted.
 
     Returns:
         The generated answer string (stripped).
     """
-    context = "\n".join(f"- {t}" for t in context_texts) if context_texts else "(none)"
+    if not context:
+        context = (
+            "\n".join(f"- {t}" for t in context_texts) if context_texts else "(none)"
+        )
     prompt = ANSWER_GENERATION_PROMPT.format(context=context, question=question)
     content = client.chat(
         model=GENERATION_MODEL,

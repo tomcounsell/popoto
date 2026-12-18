@@ -64,6 +64,7 @@ import os
 import shutil
 import time
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from src import popoto
@@ -161,6 +162,7 @@ def _build_graph_model_class(safe_prefix: str, with_validity: bool = False):
             "turn_id": popoto.AutoKeyField(),
             "agent_id": popoto.KeyField(),
             "content": popoto.StringField(default=""),
+            **_memory_meta_fields(),
             "importance": popoto.FloatField(default=0.5),
             "relevance": DecayingSortedField(
                 decay_rate=0.5,
@@ -195,6 +197,47 @@ def _build_graph_model_class(safe_prefix: str, with_validity: bool = False):
         "prev_turn", ExternalBenchmarkMemory.prev_turn
     )
     return ExternalBenchmarkMemory
+
+
+#: Ingest arms for who-said-it and when (plan memory_hill_climb_2026_12, step 1).
+#: "speaker-time" stores each turn's speaker and session date on the record and
+#: hands the answer model popoto's ``content`` rendering of them; "none" is the
+#: pre-step-1 arm (bare turn text), kept to reproduce the earlier baseline.
+MEMORY_METADATA_CHOICES = ("speaker-time", "none")
+
+
+def _memory_meta_fields() -> dict:
+    """Speaker and event-time fields, declared the way ``DefaultMemory`` does.
+
+    The class attributes name them for ``ContextAssembler``'s ``content``
+    rendering. Declared on every arm; the "none" arm simply never sets them,
+    so its records and its rendering are the bare text.
+    """
+    return {
+        "speaker": popoto.StringField(null=True, default=None),
+        "occurred_at": popoto.DatetimeField(null=True, default=None),
+        "_memory_speaker_field": "speaker",
+        "_memory_time_field": "occurred_at",
+    }
+
+
+def _speaker_time_kwargs(turn: Dict[str, Any]) -> Dict[str, Any]:
+    """Record kwargs for a turn's speaker and session date (when known).
+
+    LoCoMo turns carry the speaker's name; LongMemEval-S turns only a role,
+    rendered as "User" / "Assistant". ``session_date`` is epoch seconds
+    (UTC) from the dataset adapter; a turn without one gets no time.
+    """
+    out: Dict[str, Any] = {}
+    speaker = turn.get("speaker") or ""
+    if not speaker and turn.get("role"):
+        speaker = str(turn["role"]).capitalize()
+    if speaker:
+        out["speaker"] = speaker
+    date = turn.get("session_date")
+    if date is not None:
+        out["occurred_at"] = datetime.fromtimestamp(date, tz=timezone.utc)
+    return out
 
 
 def _build_external_model_class(
@@ -254,6 +297,7 @@ def _build_external_model_class(
                 "turn_id": popoto.AutoKeyField(),
                 "agent_id": popoto.KeyField(),
                 "content": popoto.StringField(default=""),
+                **_memory_meta_fields(),
                 "importance": popoto.FloatField(default=0.5),
                 "relevance": DecayingSortedField(
                     decay_rate=0.5,
@@ -282,6 +326,7 @@ def _build_external_model_class(
                 "turn_id": popoto.AutoKeyField(),
                 "agent_id": popoto.KeyField(),
                 "content": popoto.StringField(default=""),
+                **_memory_meta_fields(),
                 "importance": popoto.FloatField(default=0.5),
                 "relevance": DecayingSortedField(
                     decay_rate=0.5,
@@ -307,6 +352,7 @@ def _build_external_model_class(
                 "turn_id": popoto.AutoKeyField(),
                 "agent_id": popoto.KeyField(),
                 "content": popoto.StringField(default=""),
+                **_memory_meta_fields(),
                 "importance": popoto.FloatField(default=0.5),
                 "relevance": DecayingSortedField(
                     decay_rate=0.5,
@@ -432,8 +478,17 @@ class ExternalScenario(Scenario):
         extraction_provider: Optional[Any] = None,
         extraction_stats: Optional[Any] = None,
         supersession_arm: str = "none",
+        memory_metadata: str = "speaker-time",
+        use_now: bool = True,
     ):
         super().__init__(overrides)
+        if memory_metadata not in MEMORY_METADATA_CHOICES:
+            raise ValueError(
+                f"Unknown memory_metadata arm {memory_metadata!r}; choose from "
+                f"{MEMORY_METADATA_CHOICES}"
+            )
+        self._memory_metadata = memory_metadata
+        self._use_now = use_now
         self.item = item
         self.retrieval_mode = retrieval_mode
         # Ingest arm (#489). None => write turns verbatim (committed baseline).
@@ -587,6 +642,7 @@ class ExternalScenario(Scenario):
                 max_items=MAX_ITEMS,
                 retrieval_mode="auto",
                 graph_traversal_relationship_fields=["prev_turn"],
+                output_format="content",
             )
         else:
             self._assembler = ContextAssembler(
@@ -594,6 +650,7 @@ class ExternalScenario(Scenario):
                 score_weights=BASELINE_SCORE_WEIGHTS,
                 max_items=MAX_ITEMS,
                 retrieval_mode="auto",
+                output_format="content",
             )
 
         prev_by_session: Dict[str, Any] = {}
@@ -633,6 +690,8 @@ class ExternalScenario(Scenario):
                         content=unit_text,
                         importance=unit_importance,
                     )
+                    if self._memory_metadata == "speaker-time":
+                        instance_kwargs.update(_speaker_time_kwargs(turn))
                     if self._supersession_arm != "none" and session_date is not None:
                         # ValidityField.on_save uses a numeric field value as
                         # this record's OWN valid_from; a defaulted (unset)
@@ -759,6 +818,20 @@ class ExternalScenario(Scenario):
             if f.text and f.text.strip()
         ]
 
+    def _now(self):
+        """The question's own date, when the dataset gives one and it is used.
+
+        LongMemEval-S carries ``question_date``; LoCoMo has none and gets no
+        ``now`` (no invented "today"). Harness data, not popoto: passing it is
+        reported as a harness gain.
+        """
+        if not self._use_now or self._memory_metadata == "none":
+            return None
+        epoch = (self.item.metadata or {}).get("question_date")
+        if epoch is None:
+            return None
+        return datetime.fromtimestamp(epoch, tz=timezone.utc)
+
     def run(self) -> ScenarioResult:
         """Run retrieval and return ScenarioResult.
 
@@ -809,6 +882,7 @@ class ExternalScenario(Scenario):
         # `.content`; the vector path holds only (redis_key, cosine) pairs and
         # judged mode rejects vector up front, so it is left empty there.
         retrieved_contents: List[str] = []
+        retrieved_context: Optional[str] = None
         if self.retrieval_mode == "vector":
             # Vector-only diagnostic: pure cosine over the EmbeddingField, no
             # ContextAssembler. _get_vector_scores() returns (redis_key, cosine)
@@ -839,12 +913,18 @@ class ExternalScenario(Scenario):
             # self._assembler._assembly_as_of is reset to None before
             # assemble() returns and is not a usable seam.
             as_of_t = time.time()
+            now = self._now()
             try:
                 assembly_result = self._assembler.assemble(
                     query_cues={"topic": self.item.query},
                     agent_id=self._agent_id,
                     as_of=as_of_t,
+                    now=now,
                 )
+                # What the answer model reads: popoto's own "content"
+                # rendering (speaker/date prefixes when the arm stores them,
+                # the current-date line when a question date is passed).
+                retrieved_context = assembly_result.formatted
                 for record in assembly_result.records:
                     try:
                         retrieved_keys.append(record.db_key.redis_key)
@@ -865,6 +945,7 @@ class ExternalScenario(Scenario):
             )
 
         retrieval_ms = (time.monotonic() - t0) * 1000
+        now_passed = self.retrieval_mode != "vector" and self._now() is not None
 
         # Supersession observability (#692). n_excluded_keys and
         # n_excluded_hits are what turn AC2 from an assertion into an
@@ -952,6 +1033,9 @@ class ExternalScenario(Scenario):
                 "question_type": self.item.metadata.get("question_type", ""),
                 "retrieval_method": retrieval_method,
                 "retrieved_contents": retrieved_contents,
+                "retrieved_context": retrieved_context,
+                "memory_metadata": self._memory_metadata,
+                "now_passed": now_passed,
                 "supersession_arm": self._supersession_arm,
                 "n_excluded_keys": n_excluded_keys,
                 "n_excluded_hits": n_excluded_hits,

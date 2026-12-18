@@ -29,6 +29,7 @@ Caching:
     Subsequent calls skip the download.
 """
 
+import calendar
 import json
 import logging
 import time
@@ -59,7 +60,9 @@ MAX_SESSION_YEAR = 2200
 
 
 def _parse_session_date(raw: Optional[str]) -> Optional[float]:
-    """Parse one ``haystack_dates`` entry to an epoch float, or ``None``.
+    """Parse one ``haystack_dates`` / ``question_date`` entry to epoch, or ``None``.
+
+    The dataset's naive times are read as UTC.
 
     Never raises and never substitutes a timestamp (#692) — a missing,
     unparseable, or out-of-range date must disable the supersession producer
@@ -78,7 +81,12 @@ def _parse_session_date(raw: Optional[str]) -> Optional[float]:
         # time.strptime also accepts in-window values that mktime can still
         # reject on some platforms; OverflowError is "unparseable" under this
         # function's contract just as ValueError is (#692 review).
-        return time.mktime(parsed)
+        # Naive dataset time read as UTC (calendar.timegm), not the host's
+        # zone (time.mktime): rendered back as a UTC date it must be the
+        # dataset's own calendar day on every machine. The supersession arm
+        # only orders and compares these values against each other, so the
+        # uniform shift from the old local-time reading changes nothing there.
+        return float(calendar.timegm(parsed))
     except (ValueError, OverflowError):
         logger.debug("Unparseable haystack_dates entry: %r", raw)
         return None
@@ -243,6 +251,9 @@ def _parse_record(record: dict, idx: int) -> BenchmarkItem:
             # Ground truth is annotated per session (answer_session_ids), so
             # the harness ranks sessions (issue #514).
             "ground_truth_unit": "session",
+            # The date the question is asked, epoch seconds (UTC), or None.
+            # Passed to the answer model as "now" by the speaker-time arm.
+            "question_date": _parse_session_date(record.get("question_date")),
         },
     )
 

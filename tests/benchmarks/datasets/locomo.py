@@ -28,8 +28,11 @@ Caching:
     Downloaded dataset is cached at ~/.cache/popoto_benchmarks/locomo.json.
 """
 
+import calendar
 import json
 import logging
+import re
+import time
 from pathlib import Path
 from typing import List, Optional
 
@@ -195,10 +198,18 @@ def _parse_dialogue(dialogue: dict, dialogue_idx: int) -> list[BenchmarkItem]:
 
     # Build history keyed by dia_id; ingest blip_caption for image turns.
     history = []
+    unparsed_dates = 0
     for session_key in session_keys:
         turns = conversation[session_key]
         if not isinstance(turns, list):
             continue
+        raw_date = conversation.get(f"{session_key}_date_time")
+        session_date = parse_session_date(raw_date)
+        if session_date is None and raw_date:
+            unparsed_dates += 1
+            logger.warning(
+                "LoCoMo %s %s: unparseable date %r", sample_id, session_key, raw_date
+            )
         for turn in turns:
             content = turn.get("text") or turn.get("blip_caption")
             if not content or not str(content).strip():
@@ -212,6 +223,7 @@ def _parse_dialogue(dialogue: dict, dialogue_idx: int) -> list[BenchmarkItem]:
                     "turn_id": str(turn.get("dia_id", "")),
                     "session_id": session_key,
                     "speaker": speaker,
+                    "session_date": session_date,
                 }
             )
 
@@ -252,12 +264,43 @@ def _parse_dialogue(dialogue: dict, dialogue_idx: int) -> list[BenchmarkItem]:
                     # harness ranks turns (issue #514).
                     "ground_truth_unit": "turn",
                     "adversarial": is_adversarial,
+                    "unparsed_session_dates": unparsed_dates,
                     "note": "image turns ingested via blip_caption",
                 },
             )
         )
 
     return items
+
+
+#: LoCoMo ``session_N_date_time`` strings look like ``"1:56 pm on 8 May, 2023"``.
+_LOCOMO_DATE_RE = re.compile(
+    r"^\s*(\d{1,2}):(\d{2})\s*([ap]m)\s+on\s+(\d{1,2})\s+([A-Za-z]+),?\s+(\d{4})\s*$",
+    re.IGNORECASE,
+)
+
+
+def parse_session_date(raw) -> Optional[float]:
+    """Parse a LoCoMo session date to epoch seconds, or ``None``.
+
+    The dataset gives no time zone; the time is read as UTC, so the date
+    rendered back in UTC is the dataset's own calendar day on any machine.
+    Never raises and never substitutes a value: an unparseable string is
+    ``None`` (the caller counts it).
+    """
+    if not isinstance(raw, str):
+        return None
+    m = _LOCOMO_DATE_RE.match(raw)
+    if not m:
+        return None
+    hour, minute, ampm, day, month, year = m.groups()
+    text = f"{day} {month} {year} {hour}:{minute} {ampm.upper()}"
+    for fmt in ("%d %B %Y %I:%M %p", "%d %b %Y %I:%M %p"):
+        try:
+            return float(calendar.timegm(time.strptime(text, fmt)))
+        except ValueError:
+            continue
+    return None
 
 
 def iter_items(

@@ -60,6 +60,7 @@ Example:
     # result.metadata — scores, timing, token counts
 """
 
+import datetime as _dt
 import json
 import logging
 import re
@@ -1322,7 +1323,52 @@ def _resolve_content_text(record, content_field) -> str:
     return best
 
 
-def _serialize_record(record, output_format, content_field=None) -> str:
+def _format_memory_time(val) -> str:
+    """Render an event time for the ``"content"`` format: ``2023-05-08 Mon``.
+
+    Aware datetimes are converted to UTC first; naive ones are read as given.
+    A ``date`` renders the same way, an int/float as epoch seconds (UTC), and
+    any other value as its stripped ``str``. The weekday is included because
+    memories and questions say "last Saturday" as often as they give a date.
+    Returns ``""`` for ``None`` or an empty value.
+    """
+    if val is None or val == "":
+        return ""
+    if isinstance(val, bool):
+        return str(val)
+    if isinstance(val, (int, float)):
+        val = _dt.datetime.fromtimestamp(val, tz=_dt.timezone.utc)
+    if isinstance(val, _dt.datetime):
+        if val.tzinfo is not None:
+            val = val.astimezone(_dt.timezone.utc)
+        return val.strftime("%Y-%m-%d %a")
+    if isinstance(val, _dt.date):
+        return val.strftime("%Y-%m-%d %a")
+    return str(val).strip()
+
+
+def _memory_prefix(record, speaker_field=None, time_field=None) -> str:
+    """``"[2023-05-08 Mon] Alex: "`` for a record's declared time and speaker.
+
+    Each part appears only when its field is named *and* the record holds a
+    value; with neither named the prefix is ``""`` and the ``"content"``
+    output is byte-identical to a model that never declared them.
+    """
+    parts = ""
+    if time_field:
+        when = _format_memory_time(getattr(record, time_field, None))
+        if when:
+            parts += f"[{when}] "
+    if speaker_field:
+        who = getattr(record, speaker_field, None)
+        if isinstance(who, str) and who.strip():
+            parts += f"{who.strip()}: "
+    return parts
+
+
+def _serialize_record(
+    record, output_format, content_field=None, speaker_field=None, time_field=None
+) -> str:
     """Serialize one record to the exact per-record slice the formatter emits.
 
     The compositional identity holds byte-for-byte per format::
@@ -1354,7 +1400,10 @@ def _serialize_record(record, output_format, content_field=None) -> str:
     record count or size.
     """
     if output_format == "content":
-        return _resolve_content_text(record, content_field)
+        text = _resolve_content_text(record, content_field)
+        if not text:
+            return text
+        return _memory_prefix(record, speaker_field, time_field) + text
     d = _record_to_dict(record)
     if output_format == "xml":
         lines = ["  <record>"]
@@ -1421,16 +1470,26 @@ def format_natural(records) -> str:
     return _compose_natural([_serialize_record(r, "natural") for r in records])
 
 
-def format_content(records, content_field=None) -> str:
+def format_content(
+    records, content_field=None, speaker_field=None, time_field=None
+) -> str:
     """Format records as a content-only bullet list (no field names, no IDs).
 
     Args:
         records: Model instances to format.
         content_field: Name of the text field to read. ``None`` falls back
             to the resolution order in :func:`_resolve_content_text`.
+        speaker_field: Optional field holding who said or wrote the memory;
+            rendered as ``"Name: "`` before the text when set on a record.
+        time_field: Optional field holding when the memory happened (a
+            datetime, date, or epoch seconds); rendered as
+            ``"[2023-05-08 Mon] "`` before the text when set on a record.
     """
     return _compose_content(
-        [_serialize_record(r, "content", content_field) for r in records]
+        [
+            _serialize_record(r, "content", content_field, speaker_field, time_field)
+            for r in records
+        ]
     )
 
 
@@ -1503,6 +1562,19 @@ class ContextAssembler:
             reads. Default ``None`` — auto-detected from the model's
             ``BM25Field`` source, else a field named ``"content"``. Ignored
             by every other output format.
+        speaker_field: Field naming who said or wrote a memory. With
+            ``output_format="content"`` a record that holds a value renders
+            as ``"- Alex: text"``. Default ``None`` — taken from the model
+            class's ``_memory_speaker_field`` attribute (``DefaultMemory``
+            declares ``"speaker"``); never inferred from a field's name, so
+            a model with its own ``speaker`` field renders as before unless
+            it opts in. Ignored by every other output format, which already
+            serialize every field.
+        time_field: Field holding when a memory happened (datetime, date,
+            or epoch seconds). With ``output_format="content"`` a record
+            that holds a value renders as ``"- [2023-05-08 Mon] text"``.
+            Default ``None`` — taken from ``_memory_time_field``
+            (``DefaultMemory`` declares ``"occurred_at"``), never inferred.
         token_counter: Optional ``callable(serialized_text: str) -> int``.
             Receives the exact serialized per-record string the formatter
             emits for the active ``output_format`` (never the record
@@ -1569,6 +1641,8 @@ class ContextAssembler:
         confidence_gate_mode: str = "refuse",
         graph_traversal_relationship_fields: list | None = None,
         content_field: str | None = None,
+        speaker_field: str | None = None,
+        time_field: str | None = None,
     ):
         self.model_class = model_class
         self.score_weights = score_weights
@@ -1671,6 +1745,18 @@ class ContextAssembler:
                 self._content_field_name = self._bm25_field.source
             elif "content" in model_class._meta.fields:
                 self._content_field_name = "content"
+
+        # Speaker / event-time rendering for output_format="content". Opt-in
+        # by declaration only: an explicit kwarg, else the model class's
+        # _memory_speaker_field / _memory_time_field. A field name that the
+        # model does not declare is ignored with a warning, so a typo
+        # degrades to the plain rendering rather than breaking assemble().
+        self._speaker_field_name = self._resolve_memory_field(
+            model_class, speaker_field, "_memory_speaker_field", "speaker_field"
+        )
+        self._time_field_name = self._resolve_memory_field(
+            model_class, time_field, "_memory_time_field", "time_field"
+        )
 
         # Confidence-gate construction-time validation (issue #463). The gate
         # is opt-in — no-op unless confidence_gate_threshold is set — but
@@ -1986,6 +2072,23 @@ class ContextAssembler:
             return records
         return [r for r in records if _get_key(r) not in excluded_keys]
 
+    @staticmethod
+    def _resolve_memory_field(model_class, explicit, class_attr, kwarg_name):
+        name = (
+            explicit if explicit is not None else getattr(model_class, class_attr, None)
+        )
+        if not name:
+            return None
+        if name not in model_class._meta.fields:
+            logger.warning(
+                "ContextAssembler: %s=%r is not a field on %s — ignored",
+                kwarg_name,
+                name,
+                model_class.__name__,
+            )
+            return None
+        return name
+
     def assemble(
         self,
         query_cues=None,
@@ -2000,6 +2103,7 @@ class ContextAssembler:
         exclude_keys=None,
         record_gate: Callable[[Any], bool] | None = None,
         gate_overfetch: int = 0,
+        now=None,
     ):
         """Execute the full retrieval pipeline.
 
@@ -2097,6 +2201,12 @@ class ContextAssembler:
                 is None. A tuning margin, not user config — the view
                 resolver passes
                 ``max_items * (Defaults.VIEW_RESOLVER_GATE_OVERFETCH_MULTIPLIER - 1)``.
+            now: Keyword-only. The present moment for this assembly (an
+                aware datetime, date, or epoch seconds). With
+                ``output_format="content"`` the formatted context opens with
+                ``"Current date: 2023-05-20 Sat"`` so relative times in
+                memories can be resolved against it. ``None`` (default)
+                adds nothing; other output formats ignore it.
 
         Returns:
             AssemblyResult with records, proactive, formatted, and metadata.
@@ -2379,6 +2489,14 @@ class ContextAssembler:
         }.get(self.output_format, _compose_structured)
 
         formatted = compose(selected_serialized)
+        if now is not None and self.output_format == "content":
+            # The present, so relative times in memories ("yesterday", "last
+            # Saturday") can be resolved by whoever reads the context. Only
+            # the plain-text "content" format carries it: prepending a line
+            # to JSON or XML would break callers that parse them.
+            stamp = _format_memory_time(now)
+            if stamp:
+                formatted = f"Current date: {stamp}\n" + formatted
 
         timing_ms = round((time.time() - t0) * 1000, 2)
 
@@ -2476,7 +2594,11 @@ class ContextAssembler:
             per-record string the formatter will emit for this record.
         """
         serialized = _serialize_record(
-            record, self.output_format, self._content_field_name
+            record,
+            self.output_format,
+            self._content_field_name,
+            self._speaker_field_name,
+            self._time_field_name,
         )
         try:
             tokens = self._token_counter(serialized)

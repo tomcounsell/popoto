@@ -261,3 +261,153 @@ def test_compare_interval_brackets_diff():
     o = hill_climb.compare(a, b)["overall"]
     assert o["diff"] == 0.2
     assert o["ci95"][0] > 0 and o["ci95"][1] > 0.2
+
+
+# ---------------------------------------------------------------------------
+# Step 1 harness: session dates, question date, speaker/time on records
+# ---------------------------------------------------------------------------
+
+import datetime as _dt  # noqa: E402
+import os  # noqa: E402
+import time as _time  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+from tests.benchmarks.datasets import locomo as locomo_ds  # noqa: E402
+from tests.benchmarks.datasets import longmemeval_s as lme_ds  # noqa: E402
+from tests.benchmarks.scenarios.external_base import ExternalScenario  # noqa: E402
+
+FIXTURES = Path(__file__).parent / "datasets" / "fixtures"
+UTC = _dt.timezone.utc
+
+
+def _utc_day(epoch):
+    return _dt.datetime.fromtimestamp(epoch, tz=UTC).strftime("%Y-%m-%d %H:%M")
+
+
+def test_locomo_session_date_parser():
+    assert _utc_day(locomo_ds.parse_session_date("1:56 pm on 8 May, 2023")) == (
+        "2023-05-08 13:56"
+    )
+    assert _utc_day(locomo_ds.parse_session_date("12:09 am on 13 October, 2023")) == (
+        "2023-10-13 00:09"
+    )
+    assert _utc_day(locomo_ds.parse_session_date("10:37 am on 27 Jun, 2023")) == (
+        "2023-06-27 10:37"
+    )
+    for bad in (None, "", "sometime in May", "1:56 pm on 31 Smarch, 2023", 5):
+        assert locomo_ds.parse_session_date(bad) is None
+
+
+def test_locomo_fixture_turns_carry_session_date_and_speaker():
+    items = locomo_ds.iter_items(fixture_path=FIXTURES / "locomo_sample.json")
+    turn = items[0].history[0]
+    assert turn["speaker"] == "Caroline"
+    assert _utc_day(turn["session_date"]) == "2023-05-08 13:56"
+    assert items[0].metadata["unparsed_session_dates"] == 0
+
+
+def test_locomo_unparseable_date_is_counted_not_invented(tmp_path):
+    import json
+
+    data = json.loads((FIXTURES / "locomo_sample.json").read_text())
+    data[0]["conversation"]["session_1_date_time"] = "a while back"
+    p = tmp_path / "l.json"
+    p.write_text(json.dumps(data))
+    items = locomo_ds.iter_items(fixture_path=p)
+    assert items[0].history[0]["session_date"] is None
+    assert items[0].metadata["unparsed_session_dates"] == 1
+
+
+@pytest.fixture
+def bangkok_tz():
+    old = os.environ.get("TZ")
+    os.environ["TZ"] = "Asia/Bangkok"
+    _time.tzset()
+    yield
+    if old is None:
+        os.environ.pop("TZ", None)
+    else:
+        os.environ["TZ"] = old
+    _time.tzset()
+
+
+def test_lme_dates_are_the_datasets_day_in_any_host_zone(bangkok_tz):
+    # 02:21 is before 07:00: a local-time (UTC+7) read would land on the 19th.
+    epoch = lme_ds._parse_session_date("2023/05/20 (Sat) 02:21")
+    assert _utc_day(epoch) == "2023-05-20 02:21"
+    items = lme_ds.iter_items(fixture_path=FIXTURES / "longmemeval_s_sample.json")
+    first = items[0]
+    assert _utc_day(first.history[0]["session_date"]) == "2023-05-20 02:21"
+    assert _utc_day(first.metadata["question_date"]) == "2023-05-30 23:40"
+
+
+def test_lme_question_date_missing_is_none():
+    assert lme_ds._parse_session_date(None) is None
+    assert lme_ds._parse_session_date("not a date") is None
+
+
+def _lme_item():
+    return lme_ds.iter_items(fixture_path=FIXTURES / "longmemeval_s_sample.json")[0]
+
+
+def _locomo_item():
+    return locomo_ds.iter_items(fixture_path=FIXTURES / "locomo_sample.json")[0]
+
+
+def test_speaker_time_arm_renders_dates_speakers_and_question_date():
+    sc = ExternalScenario(_lme_item())
+    res = sc.execute()
+    ctx = res.metadata["retrieved_context"]
+    assert ctx.startswith("Current date: 2023-05-30 Tue\n")
+    assert "] User: " in ctx or "] Assistant: " in ctx
+    assert res.metadata["now_passed"] is True
+    # Records carry the fields, aware UTC.
+    rec = sc._saved_records[0]
+    assert rec.occurred_at.tzinfo is not None
+    assert rec.speaker in ("User", "Assistant")
+
+
+def test_locomo_passes_no_now():
+    sc = ExternalScenario(_locomo_item())
+    res = sc.execute()
+    ctx = res.metadata["retrieved_context"]
+    assert "Current date" not in ctx
+    assert res.metadata["now_passed"] is False
+    assert "[2023-05-08 Mon] Caroline: " in ctx or "[2023-05-08 Mon] Melanie: " in ctx
+
+
+def test_no_now_flag_drops_only_the_question_date():
+    res = ExternalScenario(_lme_item(), use_now=False).execute()
+    ctx = res.metadata["retrieved_context"]
+    assert "Current date" not in ctx
+    assert "] User: " in ctx or "] Assistant: " in ctx
+
+
+def test_none_arm_is_bare_text():
+    sc = ExternalScenario(_locomo_item(), memory_metadata="none")
+    res = sc.execute()
+    ctx = res.metadata["retrieved_context"]
+    assert "[" not in ctx.split("\n")[0][:3]
+    assert "Caroline: " not in ctx and "Current date" not in ctx
+    assert sc._saved_records[0].speaker is None
+    # Bare rendering is exactly the old bullet list of contents.
+    assert ctx == "\n".join(f"- {c}" for c in res.metadata["retrieved_contents"])
+
+
+def test_unknown_memory_metadata_arm_rejected():
+    with pytest.raises(ValueError):
+        ExternalScenario(_locomo_item(), memory_metadata="bogus")
+
+
+def test_generate_answer_uses_rendered_context_verbatim():
+    seen = {}
+
+    class C:
+        def chat(self, model, messages, temperature):
+            seen["p"] = messages[0]["content"]
+            return "x"
+
+    judge_mod.generate_answer(C(), "q?", ["raw"], context="- [2023-05-08 Mon] A: raw")
+    assert "- [2023-05-08 Mon] A: raw" in seen["p"]
+    judge_mod.generate_answer(C(), "q?", ["raw"])
+    assert "- raw" in seen["p"]

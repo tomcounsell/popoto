@@ -349,6 +349,8 @@ def run_item(
     extraction_provider=None,
     extraction_stats=None,
     supersession_arm: str = "none",
+    memory_metadata: str = "speaker-time",
+    use_now: bool = True,
 ) -> QuestionResult:
     """Run a single benchmark item through ExternalScenario.
 
@@ -370,6 +372,8 @@ def run_item(
         extraction_provider=extraction_provider,
         extraction_stats=extraction_stats,
         supersession_arm=supersession_arm,
+        memory_metadata=memory_metadata,
+        use_now=use_now,
     )
     scenario_result = scenario.execute()
 
@@ -739,6 +743,7 @@ def judge_one(
         A per-item judged-result dict.
     """
     context_texts = q_result.metadata.get("retrieved_contents", []) or []
+    context = q_result.metadata.get("retrieved_context")
     gold = (item.metadata or {}).get("answer", "") or ""
     question = item.query
     adversarial = _is_adversarial(item)
@@ -749,7 +754,9 @@ def judge_one(
     }
     try:
         generated = judge_mod.call_with_retry(
-            lambda: judge_mod.generate_answer(client, question, context_texts),
+            lambda: judge_mod.generate_answer(
+                client, question, context_texts, context=context
+            ),
             sleep=retry_sleep,
         )
         label, raw = judge_mod.call_with_retry(
@@ -758,6 +765,7 @@ def judge_one(
         )
         base.update(
             {
+                "context": context,
                 "generated_answer": generated,
                 "judge_label": label,
                 "judge_status": "ok",
@@ -1220,6 +1228,27 @@ def main():
         ),
     )
     parser.add_argument(
+        "--memory-metadata",
+        choices=("speaker-time", "none"),
+        default="speaker-time",
+        help=(
+            "What each stored turn carries beyond its text (plan "
+            "memory_hill_climb_2026_12, step 1). 'speaker-time' (default) "
+            "stores the speaker and session date on the record and gives the "
+            "answer model popoto's content rendering of them; 'none' is the "
+            "earlier bare-text arm."
+        ),
+    )
+    parser.add_argument(
+        "--no-now",
+        action="store_true",
+        help=(
+            "Do not pass the dataset's question date (LongMemEval-S) to "
+            "assemble(now=...). Measures how much of a gain is the harness "
+            "supplying 'today'. LoCoMo never has one."
+        ),
+    )
+    parser.add_argument(
         "--subset",
         type=Path,
         default=None,
@@ -1542,6 +1571,8 @@ def _run_benchmark(args, bench_db):
             extraction_provider=extraction_provider,
             extraction_stats=extraction_stats,
             supersession_arm=args.supersession,
+            memory_metadata=args.memory_metadata,
+            use_now=not args.no_now,
         )
         results.append(q_result)
 
@@ -1610,6 +1641,8 @@ def _run_benchmark(args, bench_db):
     # Attach judged block + judge identity, and merge per-item judged fields into
     # the retrieval question detail so recall and judged accuracy sit side by side
     # in the artifact (never fused into one ranking — #453).
+    aggregate["memory_metadata"] = args.memory_metadata
+    aggregate["now_passed"] = not args.no_now and args.memory_metadata != "none"
     judged_block = None
     if args.judged:
         judged_block = compute_judged_block(judged_results, s["n_total"])
@@ -1638,6 +1671,7 @@ def _run_benchmark(args, bench_db):
                     "judge_status": jr.get("judge_status", ""),
                     "adversarial": jr.get("adversarial", False),
                     "generated_answer": jr.get("generated_answer", ""),
+                    "context": jr.get("context"),
                 }
 
     # Print summary table
