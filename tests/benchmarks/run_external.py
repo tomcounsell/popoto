@@ -59,6 +59,7 @@ from tests.benchmarks.metrics.retrieval import (
 )
 from tests.benchmarks.scenarios.external_base import ExternalScenario
 from tests.benchmarks import judge as judge_mod
+from tests.benchmarks import lme_official_judge
 from tests.benchmarks import extraction_axis
 from tests.benchmarks import supersession_axis
 from src.popoto.fields.constants import Defaults
@@ -733,6 +734,7 @@ def judge_one(
     client,
     retry_sleep=time.sleep,
     prompt_template=None,
+    official_judge=False,
 ) -> dict:
     """Generate an answer for ``item`` from its retrieved memories, then judge it.
 
@@ -776,6 +778,25 @@ def judge_one(
                 "judge_status": "ok",
             }
         )
+        if official_judge:
+            # A failure here leaves the Mem0-judge result standing and marks
+            # only the official label missing.
+            try:
+                ok, _raw = judge_mod.call_with_retry(
+                    lambda: lme_official_judge.judge_official(
+                        client,
+                        item.item_id,
+                        str(base["question_type"]),
+                        question,
+                        str(gold),
+                        generated,
+                    ),
+                    sleep=retry_sleep,
+                )
+                base["official_label"] = "CORRECT" if ok else "WRONG"
+            except Exception as exc:  # noqa: BLE001
+                base["official_label"] = ""
+                base["official_error"] = str(exc)
     except Exception as exc:  # noqa: BLE001 - captured per-item, not fatal
         base.update(
             {
@@ -786,6 +807,31 @@ def judge_one(
             }
         )
     return base
+
+
+def compute_official_block(judged_results: list) -> dict:
+    """LongMemEval official-judge accuracy, overall and per question type.
+
+    Over the items the Mem0 judge scored (ok, non-adversarial) that also got an
+    official label; items whose official call failed are counted, not scored.
+    """
+    ok = [
+        r for r in judged_results if r["judge_status"] == "ok" and not r["adversarial"]
+    ]
+    labelled = [r for r in ok if r.get("official_label")]
+    by_type: dict = {}
+    for r in labelled:
+        by_type.setdefault(str(r.get("question_type") or "(unlabeled)"), []).append(r)
+
+    def acc(rs):
+        n = len(rs)
+        c = sum(1 for r in rs if r["official_label"] == "CORRECT")
+        return {"n": n, "n_correct": c, "accuracy": round(c / n, 4) if n else 0.0}
+
+    out = acc(labelled)
+    out["n_official_errors"] = len(ok) - len(labelled)
+    out["by_question_type"] = {qt: acc(rs) for qt, rs in sorted(by_type.items())}
+    return out
 
 
 def _judged_by_question_type(scored: list) -> dict:
@@ -1256,6 +1302,16 @@ def main():
         ),
     )
     parser.add_argument(
+        "--official-judge",
+        action="store_true",
+        help=(
+            "With --judged on longmemeval-s, also grade every answer with "
+            "LongMemEval's official per-type judge (gpt-4o-2024-08-06), "
+            "reported alongside the Mem0-prompt headline (plan "
+            "memory_hill_climb_2026_12, step 3)."
+        ),
+    )
+    parser.add_argument(
         "--no-now",
         action="store_true",
         help=(
@@ -1353,6 +1409,10 @@ def main():
         ),
     )
     args = parser.parse_args()
+
+    if args.official_judge and (not args.judged or args.dataset != "longmemeval-s"):
+        logger.error("--official-judge needs --judged and --dataset longmemeval-s")
+        return 1
 
     # Judged mode is a factual-match judge over retrieved *content*; the vector
     # diagnostic path holds no hydrated content, so reject it up front (#458).
@@ -1605,12 +1665,17 @@ def _run_benchmark(args, bench_db):
                         q_result,
                         judge_client,
                         prompt_template=answer_template,
+                        official_judge=args.official_judge,
                     )
                 )
             else:
                 judged_results.append(
                     judge_one(
-                        item, q_result, judge_client, prompt_template=answer_template
+                        item,
+                        q_result,
+                        judge_client,
+                        prompt_template=answer_template,
+                        official_judge=args.official_judge,
                     )
                 )
 
@@ -1675,6 +1740,9 @@ def _run_benchmark(args, bench_db):
         judged_block = compute_judged_block(judged_results, s["n_total"])
         aggregate["judge"] = judge_mod.judge_identity(args.answer_prompt)
         aggregate["judged"] = judged_block
+        if args.official_judge:
+            aggregate["official_judge"] = lme_official_judge.identity()
+            judged_block["official"] = compute_official_block(judged_results)
         ledger = getattr(judge_client, "ledger", None)
         if ledger is not None:
             usage = ledger.to_dict()
@@ -1699,6 +1767,7 @@ def _run_benchmark(args, bench_db):
                     "adversarial": jr.get("adversarial", False),
                     "generated_answer": jr.get("generated_answer", ""),
                     "context": jr.get("context"),
+                    "official_label": jr.get("official_label"),
                 }
 
     # Print summary table
@@ -1771,6 +1840,12 @@ def _run_benchmark(args, bench_db):
         )
         print(f"    Judge errors      : {judged_block['n_judge_errors']}")
         print(f"    Adversarial excl. : {judged_block['n_adversarial_excluded']}")
+        if "official" in judged_block:
+            o = judged_block["official"]
+            print(
+                f"    Official LME judge: {o['accuracy']:.4f} "
+                f"({o['n_correct']}/{o['n']}, errors {o['n_official_errors']})"
+            )
         if "judge_usage" in aggregate:
             u = aggregate["judge_usage"]
             print(

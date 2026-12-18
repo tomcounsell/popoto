@@ -462,3 +462,109 @@ def test_reference_prompt_has_no_benchmark_specific_text():
     p = judge_mod.ANSWER_GENERATION_PROMPT.lower()
     for word in ("locomo", "longmemeval", "caroline", "melanie", "gold"):
         assert word not in p
+
+
+# ---------------------------------------------------------------------------
+# Step 3: LongMemEval official judge, alongside
+# ---------------------------------------------------------------------------
+
+from tests.benchmarks import lme_official_judge as official  # noqa: E402
+
+#: SHA-256 of the five official templates (xiaowu0162/LongMemEval@9e0b455f),
+#: joined with NUL in source order. An edit to any template fails here.
+OFFICIAL_TEMPLATES_SHA256 = (
+    "140234c31249c1c446f9bdd57492d71ee8a906d9cae8db1a7551ee7c4917aaff"
+)
+
+
+def test_official_templates_pinned():
+    assert official.templates_sha256() == OFFICIAL_TEMPLATES_SHA256
+    assert official.OFFICIAL_JUDGE_MODEL == "gpt-4o-2024-08-06"
+
+
+def test_official_template_selection_per_type_and_abstention():
+    p = official.official_prompt("temporal-reasoning", "Q", "A", "R", False)
+    assert "off-by-one" in p and p.endswith("Answer yes or no only.")
+    p = official.official_prompt("knowledge-update", "Q", "A", "R", False)
+    assert "updated answer" in p
+    p = official.official_prompt("single-session-preference", "Q", "A", "R", False)
+    assert "Rubric: A" in p
+    for qt in ("single-session-user", "single-session-assistant", "multi-session"):
+        assert official.official_prompt(qt, "Q", "A", "R", False).startswith(
+            "I will give you a question, a correct answer"
+        )
+    # Abstention wins over the type, as in the official script.
+    p = official.official_prompt("multi-session", "Q", "A", "R", True)
+    assert "unanswerable" in p
+    with pytest.raises(NotImplementedError):
+        official.official_prompt("bogus", "Q", "A", "R", False)
+    assert official.is_abstention("0a995998_abs")
+    assert not official.is_abstention("0a995998")
+
+
+def test_official_parse_is_yes_anywhere():
+    assert official.parse_official("Yes.") is True
+    assert official.parse_official(" no ") is False
+    assert official.parse_official("") is False
+
+
+class _OfficialFake:
+    def __init__(self, official_answer="yes"):
+        self.official_answer = official_answer
+        self.calls = []
+
+    def chat(self, model, messages, temperature, max_tokens=None):
+        self.calls.append((model, max_tokens))
+        if model == official.OFFICIAL_JUDGE_MODEL:
+            return self.official_answer
+        if messages[0]["role"] == "system":
+            return '{"label": "WRONG"}'
+        return "an answer"
+
+
+def test_judge_one_adds_official_label_beside_mem0_label():
+    item = BenchmarkItem("x_abs", [], "q?", set(), {"answer": "a"})
+    q = SimpleNamespace(
+        metadata={"retrieved_contents": ["m"], "question_type": "multi-session"}
+    )
+    fake = _OfficialFake("Yes")
+    res = run_external.judge_one(item, q, fake, official_judge=True)
+    assert res["judge_label"] == "WRONG"  # Mem0 judge untouched
+    assert res["official_label"] == "CORRECT"
+    assert (official.OFFICIAL_JUDGE_MODEL, 10) in fake.calls
+    res2 = run_external.judge_one(item, q, _OfficialFake(), official_judge=False)
+    assert "official_label" not in res2
+
+
+def test_official_block_counts_errors_and_types():
+    rows = [
+        {
+            "judge_status": "ok",
+            "adversarial": False,
+            "question_type": "a",
+            "official_label": "CORRECT",
+        },
+        {
+            "judge_status": "ok",
+            "adversarial": False,
+            "question_type": "a",
+            "official_label": "WRONG",
+        },
+        {
+            "judge_status": "ok",
+            "adversarial": False,
+            "question_type": "b",
+            "official_label": "",
+        },
+        {"judge_status": "judge_error", "adversarial": False, "question_type": "b"},
+    ]
+    blk = run_external.compute_official_block(rows)
+    assert (blk["n"], blk["n_correct"], blk["n_official_errors"]) == (2, 1, 1)
+    assert blk["by_question_type"]["a"]["accuracy"] == 0.5
+
+
+def test_official_judge_flag_rejected_off_lme(monkeypatch):
+    monkeypatch.setattr(
+        "sys.argv", ["x", "--dataset", "locomo", "--judged", "--official-judge"]
+    )
+    assert run_external.main() == 1

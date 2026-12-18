@@ -262,8 +262,16 @@ class _OpenAIAdapter:
         self.ledger = UsageLedger()
         self.endpoint = OPENROUTER_BASE_URL if openrouter else "openai"
 
-    def chat(self, model: str, messages: List[dict], temperature: float) -> str:
+    def chat(
+        self,
+        model: str,
+        messages: List[dict],
+        temperature: float,
+        max_tokens: int | None = None,
+    ) -> str:
         kwargs: dict = {}
+        if max_tokens is not None:
+            kwargs["max_tokens"] = max_tokens
         if self._openrouter:
             model = model if "/" in model else f"openai/{model}"
             kwargs["extra_body"] = {
