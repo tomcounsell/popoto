@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Consolidation (`popoto.recipes.consolidation`): `consolidate_thread()` turns
+  a finished thread into short, dated fact records stored beside its turns, each
+  naming the turns it came from, through `ChatExtractionProvider` (any
+  `prompt -> text` model, no new dependency). Opt-in and explicit; re-running on
+  an unchanged thread makes no model call. `DefaultMemory` gains `memory_kind`
+  (default `"turn"`) and `derived_from`; when `ContextAssembler` selects a fact,
+  the turns it came from take its place in the context. Facts count toward the
+  per-agent cap.
+  `ExtractedFact` gains optional `kind`, `occurred_at` and `source_indices`.
 - Who said a memory and when it happened. `DefaultMemory` gains optional
   `speaker`, `occurred_at` (event time, separate from the `relevance` decay
   clock) and `thread` fields, all unset by default, so stored records load

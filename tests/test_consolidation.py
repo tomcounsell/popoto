@@ -415,7 +415,7 @@ def test_prompt_placeholder_required():
 
 
 # ---------------------------------------------------------------------------
-# Assembler: rendering, neighbours, derived="sources"
+# Assembler: a selected fact gives way to its source turns
 # ---------------------------------------------------------------------------
 
 
@@ -425,70 +425,19 @@ def _asm(**kw):
     )
 
 
-def test_fact_renders_with_marker_turns_unchanged(agent):
-    _chat(agent, "s1", PAINT)
-    q = {"topic": "what did Sam paint"}
-    plain = _asm(max_items=10).assemble(q, agent_id=agent).formatted
-    consolidate_thread(
-        DefaultMemory,
-        agent,
-        "s1",
-        FakeProvider(
-            [{"text": "Sam painted a sunset.", "date": "2023-05-07", "sources": [2, 3]}]
-        ),
+def _fact(agent, text, sources, **kw):
+    f = DefaultMemory(
+        agent_id=agent,
+        content=text,
+        memory_kind="fact",
+        derived_from=[_key(s) if not isinstance(s, str) else s for s in sources],
+        **kw,
     )
-    lines = _asm(max_items=10).assemble(q, agent_id=agent).formatted.split("\n")
-    assert "- [2023-05-07 Sun] (fact) Sam painted a sunset." in lines
-    assert sorted(l for l in lines if "(fact)" not in l) == sorted(plain.split("\n"))
+    f.save()
+    return f
 
 
-def test_neighbours_output_for_turns_identical_with_facts_present(agent):
-    _chat(agent, "s1", PAINT)
-    _chat(agent, "s2", [("Alex", "unrelated chat"), ("Sam", "about lakes")])
-    q = {"topic": "what did Sam paint"}
-    before = _asm(max_items=1, neighbours=1).assemble(q, agent_id=agent)
-    for t in ("s1", "s2"):
-        consolidate_thread(
-            DefaultMemory,
-            agent,
-            t,
-            FakeProvider([{"text": "Sam paint fact lake sunset", "sources": [1, 2]}]),
-        )
-    turn_only = _asm(max_items=1, neighbours=1, derived="sources").assemble(
-        q, agent_id=agent
-    )
-    # With the fact as the anchor (show), no neighbours attach to it.
-    shown = _asm(max_items=1, neighbours=1).assemble(q, agent_id=agent)
-    if shown.records[0].memory_kind == "fact":
-        assert len(shown.records) == 1
-    assert before.formatted.count("\n") >= 1
-    for res in (before, turn_only, shown):
-        assert all(
-            r.memory_kind == "fact" or r.thread in ("s1", "s2") for r in res.records
-        )
-    # Neighbour lookups for a turn anchor never return a fact.
-    asm = _asm(max_items=1, neighbours=1)
-    for t in ("s1", "s2"):
-        assert all(
-            r.memory_kind == "turn" for r in asm._thread_records(t, {"agent_id": agent})
-        )
-
-
-def test_neighbours_byte_identical_when_facts_rank_below_turns(agent):
-    _chat(agent, "s1", PAINT)
-    q = {"topic": "what did you paint last weekend"}
-    before = _asm(max_items=1, neighbours=1).assemble(q, agent_id=agent).formatted
-    consolidate_thread(
-        DefaultMemory,
-        agent,
-        "s1",
-        FakeProvider([{"text": "Alex greeted Sam", "sources": [1]}]),
-    )
-    after = _asm(max_items=1, neighbours=1).assemble(q, agent_id=agent).formatted
-    assert after == before
-
-
-def test_sources_mode_puts_source_turns_not_fact_text(agent):
+def test_selected_fact_is_replaced_by_its_source_turns(agent):
     turns = _chat(agent, "s1", PAINT)
     _chat(agent, "s2", [("Alex", "zebra unrelated")])
     consolidate_thread(
@@ -497,62 +446,97 @@ def test_sources_mode_puts_source_turns_not_fact_text(agent):
         "s1",
         FakeProvider([{"text": "zebra crossing fact", "sources": [2, 3]}]),
     )
-    res = _asm(max_items=2, derived="sources").assemble(
-        {"topic": "zebra"}, agent_id=agent
-    )
-    assert "(fact)" not in res.formatted and "zebra crossing fact" not in res.formatted
-    keys = [_key(r) for r in res.records]
-    assert len(keys) == len(set(keys)) <= 2
+    res = _asm(max_items=3).assemble({"topic": "zebra crossing"}, agent_id=agent)
+    assert "zebra crossing fact" not in res.formatted
     assert all(r.memory_kind == "turn" for r in res.records)
-    assert {_key(turns[1]), _key(turns[2])} & set(keys)
+    keys = [_key(r) for r in res.records]
+    assert len(keys) == len(set(keys)) <= 3
+    # The fact ranked first, so its two turns come first, in source order.
+    assert keys[:2] == [_key(turns[1]), _key(turns[2])]
+    assert res.formatted.split("\n")[:2] == [
+        "- [2023-05-08 Mon] Alex: What did you paint last weekend?",
+        "- [2023-05-08 Mon] Sam: A sunset over the lake. I finished it yesterday.",
+    ]
 
 
-def test_sources_mode_never_crosses_agents_or_reads_facts(agent):
+def test_source_already_selected_is_not_repeated_and_cap_holds(agent):
+    turns = _chat(agent, "s1", [("Alex", "zebra one"), ("Sam", "plain two")])
+    _fact(agent, "zebra zebra fact", turns)
+    res = _asm(max_items=1).assemble({"topic": "zebra"}, agent_id=agent)
+    assert len(res.records) == 1 and res.records[0].memory_kind == "turn"
+    res = _asm(max_items=5).assemble({"topic": "zebra"}, agent_id=agent)
+    keys = [_key(r) for r in res.records]
+    assert sorted(keys) == sorted(_key(t) for t in turns)
+
+
+def test_neighbours_apply_to_source_turns_and_never_load_facts(agent):
+    turns = _chat(agent, "s1", PAINT)
+    _fact(agent, "zebra fact", [turns[2]])
+    res = _asm(max_items=1, neighbours=1).assemble({"topic": "zebra"}, agent_id=agent)
+    assert [r.content for r in res.records] == [
+        PAINT[2][1],
+        PAINT[1][1],
+        PAINT[3][1],
+    ]
+    asm = _asm(max_items=1, neighbours=1)
+    assert all(
+        r.memory_kind == "turn" for r in asm._thread_records("s1", {"agent_id": agent})
+    )
+
+
+def test_neighbours_output_for_turns_byte_identical_with_facts_present(agent):
+    _chat(agent, "s1", PAINT)
+    _chat(agent, "s2", [("Alex", "unrelated chat"), ("Sam", "about lakes")])
+    q = {"topic": "what did you paint last weekend"}
+    before = _asm(max_items=2, neighbours=1).assemble(q, agent_id=agent).formatted
+    for t in ("s1", "s2"):
+        consolidate_thread(
+            DefaultMemory,
+            agent,
+            t,
+            FakeProvider([{"text": "greetings were exchanged", "sources": [1]}]),
+        )
+    after = _asm(max_items=2, neighbours=1).assemble(q, agent_id=agent).formatted
+    assert after == before
+
+
+def test_sources_never_cross_agents_and_facts_never_sources(agent):
     other = agent + "-o"
     try:
         (foreign,) = _chat(other, "s1", [("Eve", "eve turn")])
-        _chat(agent, "s1", [("Alex", "mine")])
-        fact = DefaultMemory(
-            agent_id=agent,
-            content="zebra fact",
-            memory_kind="fact",
-            derived_from=[_key(foreign)],
-        )
-        fact.save()
-        res = _asm(max_items=5, derived="sources").assemble(
-            {"topic": "zebra"}, agent_id=agent
-        )
-        assert "eve turn" not in res.formatted
-        assert all(r.agent_id == agent for r in res.records)
+        (mine,) = _chat(agent, "s1", [("Alex", "mine")])
+        inner = _fact(agent, "inner fact", [mine])
+        _fact(agent, "zebra fact", [foreign, inner, "DefaultMemory:missing"])
+        res = _asm(max_items=5).assemble({"topic": "zebra"}, agent_id=agent)
+        assert "eve turn" not in res.formatted and "fact" not in res.formatted
+        assert all(r.agent_id == agent and r.memory_kind == "turn" for r in res.records)
     finally:
         for m in DefaultMemory.query.filter(agent_id=other):
             m.delete()
 
 
-def test_sources_mode_respects_max_tokens(agent):
-    _chat(agent, "s1", [("Alex", "word " * 50), ("Sam", "word " * 50)])
-    consolidate_thread(
-        DefaultMemory,
-        agent,
-        "s1",
-        FakeProvider([{"text": "zebra", "sources": [1, 2]}]),
+def test_sources_pass_the_record_gate(agent):
+    turns = _chat(agent, "s1", [("Alex", "secret plan"), ("Sam", "public reply")])
+    _fact(agent, "zebra fact", turns)
+    res = _asm(max_items=5).assemble(
+        {"topic": "zebra"},
+        agent_id=agent,
+        record_gate=lambda r: "secret" not in (r.content or ""),
     )
-    res = _asm(max_items=5, max_tokens=80, derived="sources").assemble(
-        {"topic": "zebra"}, agent_id=agent
-    )
-    assert len(res.records) == 1
+    assert "secret" not in res.formatted and "public reply" in res.formatted
 
 
-def test_derived_value_validated():
-    with pytest.raises(ValueError):
-        _asm(derived="hide")
+def test_sources_respect_max_tokens(agent):
+    turns = _chat(agent, "s1", [("Alex", "word " * 50), ("Sam", "word " * 50)])
+    _fact(agent, "zebra", turns)
+    res = _asm(max_items=5, max_tokens=80).assemble({"topic": "zebra"}, agent_id=agent)
+    assert len(res.records) == 1 and res.records[0].memory_kind == "turn"
 
 
-def test_model_without_kind_declaration_unaffected_by_derived(agent):
-    from tests.benchmarks.scenarios import external_base  # noqa: F401 - import ok
+def test_model_without_kind_declaration_is_unaffected(agent):
     from popoto import Model
-    from popoto.fields.shortcuts import AutoKeyField, KeyField, StringField
     from popoto.fields.bm25_field import BM25Field
+    from popoto.fields.shortcuts import AutoKeyField, KeyField, StringField
 
     class NoKindMem(Model):
         mid = AutoKeyField()
@@ -564,12 +548,9 @@ def test_model_without_kind_declaration_unaffected_by_derived(agent):
     try:
         NoKindMem(agent_id=agent, content="zebra one").save()
         a = ContextAssembler(NoKindMem, {"relevance": 1.0}, output_format="content")
-        b = ContextAssembler(
-            NoKindMem, {"relevance": 1.0}, output_format="content", derived="sources"
+        assert a.assemble({"topic": "zebra"}, agent_id=agent).formatted == (
+            "- zebra one"
         )
-        q = {"topic": "zebra"}
-        assert a.assemble(q, agent_id=agent).formatted == "- zebra one"
-        assert b.assemble(q, agent_id=agent).formatted == "- zebra one"
     finally:
         for m in NoKindMem.query.filter(agent_id=agent):
             m.delete()

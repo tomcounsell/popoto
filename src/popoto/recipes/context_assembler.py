@@ -1387,24 +1387,12 @@ def _memory_prefix(
     return parts
 
 
-def _kind_marker(record: Any, kind_field: str | None) -> str:
-    """``"(fact) "`` for a record whose declared kind is ``"fact"``, else ``""``.
-
-    Only the kind consolidation writes is marked; a turn (or any record of a
-    model that declares no kind field) renders exactly as before.
-    """
-    if kind_field and getattr(record, kind_field, None) == "fact":
-        return "(fact) "
-    return ""
-
-
 def _serialize_record(
     record,
     output_format,
     content_field=None,
     speaker_field=None,
     time_field=None,
-    kind_field=None,
 ) -> str:
     """Serialize one record to the exact per-record slice the formatter emits.
 
@@ -1440,11 +1428,7 @@ def _serialize_record(
         text = _resolve_content_text(record, content_field)
         if not text:
             return text
-        return (
-            _memory_prefix(record, speaker_field, time_field)
-            + _kind_marker(record, kind_field)
-            + text
-        )
+        return _memory_prefix(record, speaker_field, time_field) + text
     d = _record_to_dict(record)
     if output_format == "xml":
         lines = ["  <record>"]
@@ -1634,16 +1618,6 @@ class ContextAssembler:
             int sequence number or a time). Default ``None`` — taken from the
             model class's ``_memory_order_field`` (``DefaultMemory`` declares
             ``"occurred_at"``).
-        derived: How consolidated facts (records whose declared
-            ``_memory_kind_field`` is ``"fact"``, written by
-            :mod:`popoto.recipes.consolidation`) enter the context.
-            ``"show"`` (default): they rank like any record and render with
-            a ``(fact)`` marker. ``"sources"``: a fact can still be matched,
-            but its place in the selection goes to the turns it was
-            consolidated from (its ``_memory_sources_field`` keys, same
-            partition, not already selected, still within ``max_items``),
-            so the context holds only original turns. A model that declares
-            no kind field is unaffected by either.
         token_counter: Optional ``callable(serialized_text: str) -> int``.
             Receives the exact serialized per-record string the formatter
             emits for the active ``output_format`` (never the record
@@ -1715,11 +1689,7 @@ class ContextAssembler:
         thread_field: str | None = None,
         neighbours: int = 0,
         order_field: str | None = None,
-        derived: str = "show",
     ):
-        if derived not in ("show", "sources"):
-            raise ValueError("derived must be 'show' or 'sources'")
-        self.derived = derived
         self.model_class = model_class
         self.score_weights = score_weights
         self.max_items = max_items
@@ -1840,6 +1810,7 @@ class ContextAssembler:
             model_class, order_field, "_memory_order_field", "order_field"
         )
         # Consolidated facts (popoto.recipes.consolidation): declared only.
+        # A selected fact is replaced by its source turns (_substitute_sources).
         self._kind_field_name = self._resolve_memory_field(
             model_class, None, "_memory_kind_field", "kind_field"
         )
@@ -2193,9 +2164,16 @@ class ContextAssembler:
         allowed_tag_keys: set[str] | None = None,
         record_gate: Callable[[Any], bool] | None = None,
     ) -> list[Any]:
-        """``derived="sources"``: each selected fact gives way to its turns.
+        """Each selected consolidated fact gives way to the turns it came from.
 
-        A source turn is admitted only from the same partition (every
+        Facts (records whose declared ``_memory_kind_field`` is ``"fact"``,
+        written by :mod:`popoto.recipes.consolidation`) are retrieval keys,
+        not context: a fact can be matched, and its place in the selection
+        goes to its ``_memory_sources_field`` turns, so the context holds
+        only original turns. Measured against showing the fact text itself,
+        this read better on both LoCoMo and LongMemEval-S (plan
+        memory_hill_climb_round2_2026_12). A fact whose sources are all gone
+        contributes nothing. A source turn is admitted only from the same partition (every
         ``filters`` value matches), when not excluded, inside the tag scope
         and passing ``record_gate`` (fail closed on error), and once. The
         result keeps rank order and is capped at ``max_items``.
@@ -2670,7 +2648,7 @@ class ContextAssembler:
         # --- Budget selection ---
         # max_items cap
         selected = merged[: self.max_items]
-        if self.derived == "sources" and self._kind_field_name and selected:
+        if self._kind_field_name and self._sources_field_name and selected:
             selected = self._substitute_sources(
                 selected, filters, excluded_valid_keys, allowed_tag_keys, record_gate
             )
@@ -2888,7 +2866,6 @@ class ContextAssembler:
             self._content_field_name,
             self._speaker_field_name,
             self._time_field_name,
-            self._kind_field_name,
         )
         try:
             tokens = self._token_counter(serialized)

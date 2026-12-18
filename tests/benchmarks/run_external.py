@@ -355,6 +355,7 @@ def run_item(
     assembler_options: dict | None = None,
     consolidation_provider=None,
     consolidation_stats=None,
+    consolidation_workers: int = 8,
 ) -> QuestionResult:
     """Run a single benchmark item through ExternalScenario.
 
@@ -381,6 +382,7 @@ def run_item(
         assembler_options=assembler_options,
         consolidation_provider=consolidation_provider,
         consolidation_stats=consolidation_stats,
+        consolidation_workers=consolidation_workers,
     )
     scenario_result = scenario.execute()
 
@@ -1331,10 +1333,10 @@ def main():
         help="JSONL cache of consolidation replies (harness; reused across runs).",
     )
     parser.add_argument(
-        "--derived",
-        choices=("show", "sources"),
-        default=None,
-        help="ContextAssembler(derived=...) for consolidated facts.",
+        "--consolidation-workers",
+        type=int,
+        default=8,
+        help="Threads consolidated in parallel per item (harness speed only).",
     )
     parser.add_argument(
         "--models",
@@ -1690,8 +1692,6 @@ def _run_benchmark(args, bench_db):
         assembler_options["max_items"] = args.max_items
     if args.neighbours:
         assembler_options["neighbours"] = args.neighbours
-    if args.derived:
-        assembler_options["derived"] = args.derived
     consolidation_provider = consolidation_stats = consolidation_cache = None
     if args.consolidate:
         if judge_client is None:
@@ -1735,6 +1735,7 @@ def _run_benchmark(args, bench_db):
             assembler_options=assembler_options,
             consolidation_provider=consolidation_provider,
             consolidation_stats=consolidation_stats,
+            consolidation_workers=args.consolidation_workers,
         )
         results.append(q_result)
 

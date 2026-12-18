@@ -1,20 +1,27 @@
 # Consolidation: facts from a finished conversation
 
-A memory stored turn by turn answers "what did they say just there" well, and
-"how many times", "what is it now" or "what do they prefer" badly: the answer
-is spread over many turns, often in different sessions, and whoever reads the
-memories has to find and combine all of them. Consolidation reads one finished
+A memory stored turn by turn is found by the words of a question, and the
+turn that answers often does not share them: "What did Sam paint?" matches
+"What did you paint last weekend?", while the answer is the reply, "A sunset
+over the lake. I finished it yesterday." Consolidation reads one finished
 thread (a session, a conversation, a document) and writes down the short,
 self-contained facts in it as records of their own, beside the raw turns:
 
 ```
-- [2023-05-08 Mon] Sam: A sunset over the lake. I finished it yesterday.   <- turn
-- [2023-05-07 Sun] (fact) Sam painted a sunset over the lake.             <- fact
+turn  [2023-05-08 Mon] Sam: A sunset over the lake. I finished it yesterday.
+fact  Sam painted a sunset over the lake; Sam finished it on 2023-05-07.
+      (derived_from: the question turn and the reply turn)
 ```
 
 Each fact names who it is about, carries an absolute date (relative dates like
 "yesterday" are resolved against the turn's own date), and keeps the keys of
 the turns it came from. The turns are never changed.
+
+`ContextAssembler` uses facts as better things to match on: when a fact is
+selected, the turns it came from take its place in the context. On the memory
+benchmarks this lifted judged accuracy on LoCoMo and did not hurt
+LongMemEval-S, where showing the fact text itself did worse
+([Benchmarks](../benchmarks.md)).
 
 ## Using it
 
@@ -91,13 +98,21 @@ turns and the provider's prompt version, and the keys of the facts written.
 
 ## Reading facts back
 
-`ContextAssembler` finds facts through `_memory_kind_field`. With the default
-`derived="show"` they rank like any other record and render with a `(fact)`
-marker in the `"content"` format; turns render exactly as before.
-`derived="sources"` lets a fact be matched but gives its place to the turns it
-came from (same partition, not already selected, within `max_items`), so the
-context holds only original turns. A model that declares no kind field behaves
-the same under either.
+`ContextAssembler` finds facts through `_memory_kind_field`. Facts rank like
+any other record, and a selected fact gives its place to the turns it came
+from: its `derived_from` keys, taken in order, from the same partition, not
+already selected, not excluded, inside the `tags` scope and passing
+`record_gate`, with the selection still capped at `max_items` (and
+`max_tokens`). `neighbours` then applies to those turns as to any other. So the
+context holds only original turns, in the same rendering as before; a fact
+whose source turns are all gone adds nothing. A model that declares no kind
+field is unaffected.
+
+Why the turns and not the fact: a fact is a summary, and a question often needs
+a detail the summary dropped, while the original turns, with `neighbours`,
+carry the detail and the conversation around it. Measured on LoCoMo's
+development sample, showing the fact text in place of turns lost 2.5 points;
+putting its turns in gained 2.8.
 
 ## Eviction
 

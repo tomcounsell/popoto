@@ -62,7 +62,7 @@ Field choices and why:
 ``memory_kind`` (StringField, default ``"turn"``)
     ``"turn"`` for a remembered message, ``"fact"`` for a record written by
     :func:`popoto.recipes.consolidation.consolidate_thread`. ``ContextAssembler``
-    marks facts in the ``"content"`` format (``(fact) text``).
+    uses a matched fact to bring in the turns it came from.
 ``derived_from`` (ListField, default empty)
     For a fact, the keys of the turns it was consolidated from.
 
