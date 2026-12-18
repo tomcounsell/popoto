@@ -685,6 +685,30 @@ def compute_aggregate(
 # ---------------------------------------------------------------------------
 
 
+def apply_subset(items: list, subset_path: Path, dataset: str) -> list:
+    """Keep only the items whose ids the subset file lists for ``dataset``.
+
+    The file is ``{dataset: [item_id, ...]}``. Items come back in corpus order.
+    An id the corpus no longer has is an error, never silently dropped: a
+    shrunken subset would make two runs look comparable when they are not.
+
+    Raises:
+        KeyError: The file lists no ids for ``dataset``.
+        ValueError: An id in the file is not in ``items``.
+    """
+    with open(subset_path) as f:
+        wanted = json.load(f)[dataset]
+    wanted_set = set(wanted)
+    kept = [it for it in items if it.item_id in wanted_set]
+    missing = wanted_set - {it.item_id for it in kept}
+    if missing:
+        raise ValueError(
+            f"{len(missing)} subset ids not in the {dataset} corpus, "
+            f"e.g. {sorted(missing)[:3]}"
+        )
+    return kept
+
+
 def _is_adversarial(item: BenchmarkItem) -> bool:
     """True if ``item`` is a LoCoMo adversarial (cat-5) / unanswerable question.
 
@@ -1196,6 +1220,29 @@ def main():
         ),
     )
     parser.add_argument(
+        "--subset",
+        type=Path,
+        default=None,
+        help=(
+            "Restrict the run to the question ids listed for this dataset in a "
+            "subset file (JSON: {dataset: [item_id, ...]}), e.g. "
+            "tests/benchmarks/fixtures/hill_climb_subset.json. Applied to the "
+            "full parsed item list; overrides --limit/--sample/--question-type. "
+            "A frozen subset keeps every step of a comparison on the same "
+            "questions even if the sampler changes."
+        ),
+    )
+    parser.add_argument(
+        "--judge-workers",
+        type=int,
+        default=1,
+        help=(
+            "With --judged, number of concurrent generate+judge calls "
+            "(default 1). Retrieval stays serial; only the LLM stage overlaps. "
+            "Does not change any score."
+        ),
+    )
+    parser.add_argument(
         "--judge-error-threshold",
         type=float,
         default=0.25,
@@ -1323,7 +1370,7 @@ def _run_benchmark(args, bench_db):
     if args.question_type:
         wanted_types = {t.strip() for t in str(args.question_type).split(",")}
 
-    load_limit = None if wanted_types else args.limit
+    load_limit = None if (wanted_types or args.subset) else args.limit
 
     # Select dataset adapter
     if args.dataset == "longmemeval-s":
@@ -1375,7 +1422,14 @@ def _run_benchmark(args, bench_db):
             )
         )
 
-    if wanted_types:
+    if args.subset is not None:
+        try:
+            items = apply_subset(items, args.subset, args.dataset)
+        except (OSError, ValueError, KeyError) as e:
+            logger.error("Subset unusable: %s", e)
+            return 1
+        logger.info("subset %s: %d items", args.subset, len(items))
+    elif wanted_types:
         from tests.benchmarks.datasets.sampling import sample_items
 
         n_before = len(items)
@@ -1428,6 +1482,7 @@ def _run_benchmark(args, bench_db):
     # if no API key / openai — a missing key is NOT a failure (#458 requirement 5,
     # mirroring hybrid's model-download posture).
     judge_client = None
+    key_usage_before = None
     if args.judged:
         # Size the estimate by --limit, or the dataset's full size when unlimited
         # (so a full run shows the real ~$0.8, not ~$0).
@@ -1457,6 +1512,14 @@ def _run_benchmark(args, bench_db):
             est["usd_per_item"],
         )
         judge_client = judge_mod.build_openai_client()
+        key_usage_before = judge_mod.openrouter_key_usage()
+
+    judge_pool = None
+    judge_futures = []
+    if judge_client is not None and args.judge_workers > 1:
+        from concurrent.futures import ThreadPoolExecutor
+
+        judge_pool = ThreadPoolExecutor(max_workers=args.judge_workers)
 
     total_start = time.monotonic()
     results = []
@@ -1486,7 +1549,12 @@ def _run_benchmark(args, bench_db):
         # have no retrieved content to answer from; they are counted as
         # judged-skipped by compute_judged_block via n_total - n_judged).
         if judge_client is not None and q_result.status == "ok":
-            judged_results.append(judge_one(item, q_result, judge_client))
+            if judge_pool is not None:
+                judge_futures.append(
+                    judge_pool.submit(judge_one, item, q_result, judge_client)
+                )
+            else:
+                judged_results.append(judge_one(item, q_result, judge_client))
 
         if q_result.status == "ok":
             logger.debug(
@@ -1505,6 +1573,12 @@ def _run_benchmark(args, bench_db):
                 q_result.status,
                 q_result.error,
             )
+
+    if judge_pool is not None:
+        # judge_one never raises (errors are captured per item), so result()
+        # only waits.
+        judged_results.extend(f.result() for f in judge_futures)
+        judge_pool.shutdown()
 
     total_elapsed = time.monotonic() - total_start
     logger.info("Benchmark complete: %d questions in %.1fs", n_processed, total_elapsed)
@@ -1541,6 +1615,20 @@ def _run_benchmark(args, bench_db):
         judged_block = compute_judged_block(judged_results, s["n_total"])
         aggregate["judge"] = judge_mod.judge_identity()
         aggregate["judged"] = judged_block
+        ledger = getattr(judge_client, "ledger", None)
+        if ledger is not None:
+            usage = ledger.to_dict()
+            key_usage_after = judge_mod.openrouter_key_usage()
+            usage["key_usage_before_usd"] = key_usage_before
+            usage["key_usage_after_usd"] = key_usage_after
+            usage["key_usage_delta_usd"] = (
+                round(key_usage_after - key_usage_before, 6)
+                if key_usage_before is not None and key_usage_after is not None
+                else None
+            )
+            aggregate["judge_usage"] = usage
+        if args.subset is not None:
+            aggregate["subset"] = str(args.subset)
         by_item = {r["item_id"]: r for r in judged_results}
         for q in aggregate["questions"]:
             jr = by_item.get(q["item_id"])
@@ -1622,6 +1710,14 @@ def _run_benchmark(args, bench_db):
         )
         print(f"    Judge errors      : {judged_block['n_judge_errors']}")
         print(f"    Adversarial excl. : {judged_block['n_adversarial_excluded']}")
+        if "judge_usage" in aggregate:
+            u = aggregate["judge_usage"]
+            print(
+                f"    Measured cost     : ${u['cost_usd']:.4f} over {u['calls']} "
+                f"calls (missing cost on {u['cost_missing_calls']}); key delta "
+                f"{u['key_usage_delta_usd']}"
+            )
+            print(f"    Providers         : {u['providers']}")
     print("=" * 60)
 
     # Save reports

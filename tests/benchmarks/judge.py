@@ -145,28 +145,142 @@ class JudgeProtocol(Protocol):
         ...
 
 
-class _OpenAIAdapter:
-    """Adapts an ``openai.OpenAI`` client to :class:`JudgeProtocol`."""
+#: OpenRouter's OpenAI-compatible endpoint. Used when ``OPENROUTER_API_KEY`` is
+#: set, so the climb's runs bill to one key whose spend is readable.
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
-    def __init__(self, client) -> None:
+#: The one upstream provider allowed to serve a call. OpenRouter can route
+#: ``openai/gpt-4o-mini`` to more than one upstream, and a re-routed call is a
+#: different model deployment, so judged scores would not be comparable across
+#: runs. Requests pin it with fallbacks off; a call served by anyone else is
+#: raised as an error (the per-item caller records it as a judge error).
+OPENROUTER_PROVIDER = "OpenAI"
+
+
+class ServedByWrongProviderError(RuntimeError):
+    """Raised when OpenRouter reports a provider other than the pinned one."""
+
+
+class UsageLedger:
+    """Per-run tally of LLM calls, tokens, measured cost and served providers.
+
+    ``cost_usd`` sums only costs the endpoint reported. A call whose response
+    carried no cost is counted in ``cost_missing_calls`` and never added as 0,
+    so a total with missing calls is visibly incomplete rather than low.
+    Thread-safe: the judged stage may run calls concurrently.
+    """
+
+    def __init__(self) -> None:
+        import threading
+
+        self._lock = threading.Lock()
+        self.calls = 0
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
+        self.cost_usd = 0.0
+        self.cost_missing_calls = 0
+        self.providers: dict = {}
+
+    def record(self, *, prompt_tokens, completion_tokens, cost, provider) -> None:
+        with self._lock:
+            self.calls += 1
+            self.prompt_tokens += int(prompt_tokens or 0)
+            self.completion_tokens += int(completion_tokens or 0)
+            if cost is None:
+                self.cost_missing_calls += 1
+            else:
+                self.cost_usd += float(cost)
+            key = provider or "(unreported)"
+            self.providers[key] = self.providers.get(key, 0) + 1
+
+    def to_dict(self) -> dict:
+        with self._lock:
+            return {
+                "calls": self.calls,
+                "prompt_tokens": self.prompt_tokens,
+                "completion_tokens": self.completion_tokens,
+                "cost_usd": round(self.cost_usd, 6),
+                "cost_missing_calls": self.cost_missing_calls,
+                "cost_complete": self.cost_missing_calls == 0,
+                "providers": dict(self.providers),
+            }
+
+
+class _OpenAIAdapter:
+    """Adapts an ``openai.OpenAI`` client to :class:`JudgeProtocol`.
+
+    With ``openrouter=True`` the pinned model ids are mapped to OpenRouter's
+    ``openai/`` namespace, every request pins :data:`OPENROUTER_PROVIDER` with
+    fallbacks off and asks for usage accounting, and the served provider is
+    checked. Either way, each call's usage is recorded in :attr:`ledger`.
+    """
+
+    def __init__(self, client, *, openrouter: bool = False) -> None:
         self._client = client
+        self._openrouter = openrouter
+        self.ledger = UsageLedger()
+        self.endpoint = OPENROUTER_BASE_URL if openrouter else "openai"
 
     def chat(self, model: str, messages: List[dict], temperature: float) -> str:
+        kwargs: dict = {}
+        if self._openrouter:
+            model = model if "/" in model else f"openai/{model}"
+            kwargs["extra_body"] = {
+                "provider": {
+                    "order": [OPENROUTER_PROVIDER],
+                    "allow_fallbacks": False,
+                },
+                "usage": {"include": True},
+            }
         resp = self._client.chat.completions.create(
             model=model,
             messages=messages,
             temperature=temperature,
+            **kwargs,
         )
+        usage = getattr(resp, "usage", None)
+        provider = _extra(resp, "provider")
+        self.ledger.record(
+            prompt_tokens=getattr(usage, "prompt_tokens", 0) if usage else 0,
+            completion_tokens=getattr(usage, "completion_tokens", 0) if usage else 0,
+            cost=_extra(usage, "cost") if usage is not None else None,
+            provider=provider if self._openrouter else "openai",
+        )
+        if self._openrouter and provider != OPENROUTER_PROVIDER:
+            raise ServedByWrongProviderError(
+                f"call served by {provider!r}, pinned {OPENROUTER_PROVIDER!r}"
+            )
         return resp.choices[0].message.content or ""
 
 
-def is_judge_available() -> bool:
-    """True iff ``openai`` is importable AND ``OPENAI_API_KEY`` is set.
+def _extra(obj, name):
+    """Read a provider-specific field off an ``openai`` response object.
 
-    Mirrors hybrid's capability check: a missing key/library is a graceful skip,
-    not a failure.
+    OpenRouter adds fields (``provider``, ``usage.cost``) the SDK's models do
+    not declare; they land in pydantic's ``model_extra`` or as attributes.
     """
-    if not os.environ.get("OPENAI_API_KEY"):
+    if obj is None:
+        return None
+    val = getattr(obj, name, None)
+    if val is not None:
+        return val
+    extra = getattr(obj, "model_extra", None) or {}
+    return extra.get(name)
+
+
+def endpoint_name() -> str:
+    """``"openrouter"`` when ``OPENROUTER_API_KEY`` is set, else ``"openai"``."""
+    return "openrouter" if os.environ.get("OPENROUTER_API_KEY") else "openai"
+
+
+def is_judge_available() -> bool:
+    """True iff ``openai`` is importable AND an API key is set.
+
+    Either ``OPENROUTER_API_KEY`` (preferred) or ``OPENAI_API_KEY``. Mirrors
+    hybrid's capability check: a missing key/library is a graceful skip, not a
+    failure.
+    """
+    if not (os.environ.get("OPENROUTER_API_KEY") or os.environ.get("OPENAI_API_KEY")):
         return False
     try:
         import openai  # noqa: F401
@@ -176,18 +290,21 @@ def is_judge_available() -> bool:
 
 
 def build_openai_client() -> JudgeProtocol:
-    """Construct a live OpenAI-backed :class:`JudgeProtocol`.
+    """Construct a live :class:`JudgeProtocol` for the pinned models.
 
-    Lazily imports ``openai`` (optional extra) and reads ``OPENAI_API_KEY`` from
-    the environment. Call :func:`is_judge_available` first to skip gracefully.
+    Uses OpenRouter when ``OPENROUTER_API_KEY`` is set (pinned provider, usage
+    accounting), else OpenAI directly with ``OPENAI_API_KEY``. Lazily imports
+    ``openai`` (optional extra). Call :func:`is_judge_available` first to skip
+    gracefully.
 
     Raises:
         RuntimeError: If ``openai`` is not installed or no API key is set.
     """
-    if not os.environ.get("OPENAI_API_KEY"):
+    router_key = os.environ.get("OPENROUTER_API_KEY")
+    if not (router_key or os.environ.get("OPENAI_API_KEY")):
         raise RuntimeError(
-            "OPENAI_API_KEY is not set — the judged harness needs an API key. "
-            "Set it or run without --judged."
+            "Neither OPENROUTER_API_KEY nor OPENAI_API_KEY is set — the judged "
+            "harness needs an API key. Set one or run without --judged."
         )
     try:
         import openai
@@ -196,7 +313,35 @@ def build_openai_client() -> JudgeProtocol:
             "openai is required for --judged runs. Install it with: "
             "pip install -e '.[openai]'"
         ) from exc
+    if router_key:
+        return _OpenAIAdapter(
+            openai.OpenAI(base_url=OPENROUTER_BASE_URL, api_key=router_key),
+            openrouter=True,
+        )
     return _OpenAIAdapter(openai.OpenAI())
+
+
+def openrouter_key_usage() -> float | None:
+    """Return the OpenRouter key's cumulative ``usage`` in USD, or ``None``.
+
+    Read before and after a run; the delta cross-checks the summed per-call
+    cost. Anything else using the same key in the window inflates the delta,
+    so the per-call sum is the reported figure.
+    """
+    key = os.environ.get("OPENROUTER_API_KEY")
+    if not key:
+        return None
+    try:
+        import json
+        import urllib.request
+
+        req = urllib.request.Request(
+            OPENROUTER_BASE_URL + "/key", headers={"Authorization": f"Bearer {key}"}
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return float(json.load(resp)["data"]["usage"])
+    except Exception:  # noqa: BLE001 - a cross-check, never fatal
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -389,4 +534,8 @@ def judge_identity() -> dict:
         "temperature": JUDGE_TEMPERATURE,
         "judge_prompt_sha256": prompt_sha256(LLM_JUDGE_PROMPT),
         "generation_prompt_sha256": prompt_sha256(ANSWER_GENERATION_PROMPT),
+        "endpoint": endpoint_name(),
+        "provider_pin": (
+            OPENROUTER_PROVIDER if endpoint_name() == "openrouter" else None
+        ),
     }

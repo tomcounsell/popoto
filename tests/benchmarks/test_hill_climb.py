@@ -1,0 +1,263 @@
+"""Offline tests for the hill-climb harness pieces (plan memory_hill_climb_2026_12):
+the OpenRouter adapter (provider pin, usage accounting, measured cost), the
+frozen subset, and the paired comparison that measures the re-run noise floor.
+No network, no API key."""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from tests.benchmarks import hill_climb
+from tests.benchmarks import judge as judge_mod
+from tests.benchmarks import run_external
+from tests.benchmarks.datasets import BenchmarkItem
+
+# ---------------------------------------------------------------------------
+# Adapter
+# ---------------------------------------------------------------------------
+
+
+class _FakeCompletions:
+    def __init__(self, provider="OpenAI", cost=0.001, usage=True):
+        self.provider = provider
+        self.cost = cost
+        self.usage = usage
+        self.requests = []
+
+    def create(self, **kwargs):
+        self.requests.append(kwargs)
+        usage = None
+        if self.usage:
+            extra = {} if self.cost is None else {"cost": self.cost}
+            usage = SimpleNamespace(
+                prompt_tokens=100, completion_tokens=10, model_extra=extra
+            )
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))],
+            usage=usage,
+            model_extra={"provider": self.provider},
+        )
+
+
+def _client(**kw):
+    comp = _FakeCompletions(**kw)
+    return SimpleNamespace(chat=SimpleNamespace(completions=comp)), comp
+
+
+def test_openrouter_request_pins_provider_and_asks_for_usage():
+    client, comp = _client()
+    adapter = judge_mod._OpenAIAdapter(client, openrouter=True)
+    assert adapter.chat("gpt-4o-mini", [{"role": "user", "content": "x"}], 0) == "ok"
+    req = comp.requests[0]
+    assert req["model"] == "openai/gpt-4o-mini"
+    assert req["temperature"] == 0
+    assert req["extra_body"]["provider"] == {
+        "order": ["OpenAI"],
+        "allow_fallbacks": False,
+    }
+    assert req["extra_body"]["usage"] == {"include": True}
+
+
+def test_openrouter_cost_and_provider_recorded():
+    client, _ = _client(cost=0.002)
+    adapter = judge_mod._OpenAIAdapter(client, openrouter=True)
+    adapter.chat("gpt-4o-mini", [], 0)
+    adapter.chat("gpt-4o-mini", [], 0)
+    u = adapter.ledger.to_dict()
+    assert u["calls"] == 2
+    assert u["cost_usd"] == pytest.approx(0.004)
+    assert u["cost_missing_calls"] == 0
+    assert u["cost_complete"] is True
+    assert u["providers"] == {"OpenAI": 2}
+    assert u["prompt_tokens"] == 200
+
+
+def test_missing_cost_is_counted_missing_never_zero():
+    client, _ = _client(cost=None)
+    adapter = judge_mod._OpenAIAdapter(client, openrouter=True)
+    adapter.chat("gpt-4o-mini", [], 0)
+    client2, _ = _client(usage=False)
+    adapter2 = judge_mod._OpenAIAdapter(client2, openrouter=True)
+    adapter2.chat("gpt-4o-mini", [], 0)
+    for a in (adapter, adapter2):
+        u = a.ledger.to_dict()
+        assert u["cost_missing_calls"] == 1
+        assert u["cost_complete"] is False
+        assert u["cost_usd"] == 0.0  # nothing reported, nothing summed
+
+
+def test_wrong_provider_raises_and_is_recorded():
+    client, _ = _client(provider="Azure")
+    adapter = judge_mod._OpenAIAdapter(client, openrouter=True)
+    with pytest.raises(judge_mod.ServedByWrongProviderError):
+        adapter.chat("gpt-4o-mini", [], 0)
+    assert adapter.ledger.to_dict()["providers"] == {"Azure": 1}
+
+
+def test_wrong_provider_becomes_judge_error_not_a_score():
+    client, _ = _client(provider="Azure")
+    adapter = judge_mod._OpenAIAdapter(client, openrouter=True)
+    item = BenchmarkItem("q1", [], "question?", set(), {"answer": "a"})
+    q = SimpleNamespace(metadata={"retrieved_contents": ["m"], "question_type": 1})
+    res = run_external.judge_one(item, q, adapter, retry_sleep=lambda s: None)
+    assert res["judge_status"] == "judge_error"
+    assert res["judge_label"] == ""
+
+
+def test_openai_direct_path_sends_no_openrouter_fields():
+    client, comp = _client()
+    adapter = judge_mod._OpenAIAdapter(client, openrouter=False)
+    adapter.chat("gpt-4o-mini", [], 0)
+    assert comp.requests[0]["model"] == "gpt-4o-mini"
+    assert "extra_body" not in comp.requests[0]
+
+
+def test_endpoint_selection(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    assert judge_mod.endpoint_name() == "openrouter"
+    ident = judge_mod.judge_identity()
+    assert ident["endpoint"] == "openrouter"
+    assert ident["provider_pin"] == "OpenAI"
+    # The pinned models are unchanged whichever endpoint serves them.
+    assert ident["judge_model"] == "gpt-4o-mini"
+    assert ident["generation_model"] == "gpt-4o-mini"
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    assert judge_mod.endpoint_name() == "openai"
+    assert judge_mod.judge_identity()["provider_pin"] is None
+
+
+def test_build_client_uses_openrouter_when_key_set(monkeypatch):
+    pytest.importorskip("openai")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test")
+    c = judge_mod.build_openai_client()
+    assert c._openrouter is True
+    assert c.endpoint == judge_mod.OPENROUTER_BASE_URL
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    c2 = judge_mod.build_openai_client()
+    assert c2._openrouter is False
+
+
+def test_key_usage_none_without_key(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    assert judge_mod.openrouter_key_usage() is None
+
+
+# ---------------------------------------------------------------------------
+# Subset
+# ---------------------------------------------------------------------------
+
+
+def _item(i, qt, adversarial=False):
+    return BenchmarkItem(
+        f"id{i}", [], "q", set(), {"question_type": qt, "adversarial": adversarial}
+    )
+
+
+def test_apply_subset_keeps_listed_ids_in_corpus_order(tmp_path):
+    items = [_item(i, 1) for i in range(5)]
+    p = tmp_path / "s.json"
+    p.write_text(json.dumps({"locomo": ["id3", "id1"]}))
+    kept = run_external.apply_subset(items, p, "locomo")
+    assert [it.item_id for it in kept] == ["id1", "id3"]
+
+
+def test_apply_subset_missing_id_is_an_error(tmp_path):
+    p = tmp_path / "s.json"
+    p.write_text(json.dumps({"locomo": ["id1", "gone"]}))
+    with pytest.raises(ValueError):
+        run_external.apply_subset([_item(1, 1)], p, "locomo")
+    with pytest.raises(KeyError):
+        run_external.apply_subset([_item(1, 1)], p, "longmemeval-s")
+
+
+def test_make_subset_excludes_adversarial_and_is_stable(monkeypatch):
+    monkeypatch.setattr(hill_climb, "LOCOMO_SUBSET_SIZE", 6)
+    monkeypatch.setattr(hill_climb, "LONGMEMEVAL_SUBSET_SIZE", 3)
+    locomo = [_item(i, (i % 4) + 1) for i in range(40)] + [
+        _item(100 + i, 5, adversarial=True) for i in range(10)
+    ]
+    lme = [_item(200 + i, ["a", "b", "c"][i % 3]) for i in range(30)]
+    s1 = hill_climb.make_subset(locomo, lme)
+    s2 = hill_climb.make_subset(locomo, lme)
+    assert s1 == s2
+    assert len(s1["locomo"]) == 6 and len(s1["longmemeval-s"]) == 3
+    assert not any(int(i[2:]) >= 100 for i in s1["locomo"])
+
+
+def test_committed_subset_fixture_shape():
+    data = json.loads(hill_climb.DEFAULT_SUBSET_PATH.read_text())
+    assert len(data["locomo"]) == hill_climb.LOCOMO_SUBSET_SIZE
+    assert len(data["longmemeval-s"]) == hill_climb.LONGMEMEVAL_SUBSET_SIZE
+    assert len(set(data["locomo"])) == len(data["locomo"])
+
+
+# ---------------------------------------------------------------------------
+# Paired comparison / noise floor
+# ---------------------------------------------------------------------------
+
+
+def _artifact(labels):
+    """labels: {item_id: (question_type, correct, adversarial)}"""
+    qs = []
+    for iid, (qt, ok, adv) in labels.items():
+        qs.append(
+            {
+                "item_id": iid,
+                "question_type": qt,
+                "judged": {
+                    "judge_status": "ok",
+                    "adversarial": adv,
+                    "judge_label": "CORRECT" if ok else "WRONG",
+                },
+            }
+        )
+    return {"questions": qs}
+
+
+def test_compare_counts_flips_and_pairs_only_common_scored():
+    a = _artifact(
+        {
+            "1": (1, True, False),
+            "2": (1, False, False),
+            "3": (2, True, False),
+            "4": (2, True, False),
+            "5": (5, False, True),  # adversarial: never scored
+            "6": (1, True, False),  # only in A
+        }
+    )
+    b = _artifact(
+        {
+            "1": (1, True, False),
+            "2": (1, True, False),  # gained
+            "3": (2, False, False),  # lost
+            "4": (2, True, False),
+            "5": (5, True, True),
+        }
+    )
+    r = hill_climb.compare(a, b)
+    o = r["overall"]
+    assert o["n"] == 4
+    assert (o["gained"], o["lost"]) == (1, 1)
+    assert o["flip_rate"] == 0.5
+    assert o["diff"] == 0.0
+    assert r["only_in_a"] == 1
+    assert r["by_question_type"]["1"]["gained"] == 1
+    assert r["by_question_type"]["2"]["lost"] == 1
+
+
+def test_compare_identical_runs_have_zero_floor():
+    a = _artifact({str(i): (1, i % 2 == 0, False) for i in range(10)})
+    r = hill_climb.compare(a, a)
+    assert r["overall"]["flip_rate"] == 0.0
+    assert r["overall"]["ci95"] == [0.0, 0.0]
+
+
+def test_compare_interval_brackets_diff():
+    a = _artifact({str(i): (1, False, False) for i in range(100)})
+    b = _artifact({str(i): (1, i < 20, False) for i in range(100)})
+    o = hill_climb.compare(a, b)["overall"]
+    assert o["diff"] == 0.2
+    assert o["ci95"][0] > 0 and o["ci95"][1] > 0.2
