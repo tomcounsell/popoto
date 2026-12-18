@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Who said a memory and when it happened. `DefaultMemory` gains optional
+  `speaker`, `occurred_at` (event time, separate from the `relevance` decay
+  clock) and `thread` fields, all unset by default, so stored records load
+  unchanged. `ContextAssembler`'s `"content"` output renders them before the
+  text, `- [2023-05-08 Mon] Alex: text`, for models that declare them
+  (`_memory_speaker_field` / `_memory_time_field`, or the `speaker_field` /
+  `time_field` kwargs); a model that merely has fields with those names renders
+  as before. `assemble(now=...)` opens `"content"` output with the current date.
+- `ContextAssembler(neighbours=N)`: the records either side of each match in
+  its thread (`thread_field` / `order_field`; `DefaultMemory` uses `thread` and
+  `occurred_at`), rendered next to it. Off by default.
+- Benchmarks: the judged harness can run through OpenRouter with a pinned
+  provider and records each call's cost; a frozen development subset and a
+  paired comparison tool; a reference answer prompt; LongMemEval's official
+  judge reported alongside the headline (`--official-judge`).
+
+### Changed
+
+- Benchmarks: LongMemEval-S dates are read as UTC rather than the host's zone,
+  and LoCoMo session dates are parsed (they were dropped).
+
 ### Security
 
 - The Django helper's passwordless login code is now a real one-time code.

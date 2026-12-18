@@ -191,6 +191,23 @@ Measured on LoCoMo and LongMemEval-S (judged answer accuracy, `gpt-4o-mini`), st
 
     `"content"` carries no scores, so the block is stable under replay. Ranking may still depend on wall clock; what must not vary is the rendered text. See [Prompt Cache Efficiency](prompt-cache-efficiency.md#4-the-injected-block-is-a-pure-function-of-query-and-store).
 
+#### The turns around a match (`neighbours`)
+
+In a conversation the line that matches a question's words is often not the line that answers it: "What did you paint last weekend?" matches a question about painting, and the answer is the reply, "A sunset over the lake." `neighbours=N` adds up to `N` records either side of each selected record in its thread, rendered next to it in thread order:
+
+```python
+assembler = ContextAssembler(
+    model_class=DefaultMemory,
+    score_weights={"relevance": 1.0},
+    output_format="content",
+    neighbours=1,
+)
+```
+
+A thread is the records sharing a `thread_field` value in the same partition (`agent_id`), ordered by `order_field`. `DefaultMemory` declares `thread` (an `IndexedField`, so a thread reads back without a scan) and orders by `occurred_at`; set both when you save conversational memories. A record missing either value gets no neighbours, other agents' and other threads' records are never pulled in, records excluded by validity or `exclude_keys` stay excluded, and with `max_tokens` a neighbour is added only while it fits. Neighbours follow the ranked records in `AssemblyResult.records`; they are context for a match, not matches. Off by default, because it multiplies the context: `neighbours=1` turns 20 selected turns into about 50.
+
+On LoCoMo, `neighbours=1` lifted judged accuracy more than handing the model the same number of extra top-ranked turns did; see [Benchmarks](../benchmarks.md).
+
 #### Answering from the assembled context
 
 How the model is told to use the memories matters as much as which memories it gets. In popoto's judged benchmark runs the most common wrong answer was a refusal ("I don't have that information") with the evidence sitting in the context, because the answer had to be put together from more than one memory or a relative date had to be resolved. This is the prompt the benchmark harness uses, and a reasonable starting point for your own; `{context}` is `result.formatted` from a `"content"` assembly:
