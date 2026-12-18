@@ -353,6 +353,9 @@ def run_item(
     memory_metadata: str = "speaker-time",
     use_now: bool = True,
     assembler_options: dict | None = None,
+    consolidation_provider=None,
+    consolidation_stats=None,
+    consolidation_workers: int = 8,
 ) -> QuestionResult:
     """Run a single benchmark item through ExternalScenario.
 
@@ -377,6 +380,9 @@ def run_item(
         memory_metadata=memory_metadata,
         use_now=use_now,
         assembler_options=assembler_options,
+        consolidation_provider=consolidation_provider,
+        consolidation_stats=consolidation_stats,
+        consolidation_workers=consolidation_workers,
     )
     scenario_result = scenario.execute()
 
@@ -1312,6 +1318,37 @@ def main():
         ),
     )
     parser.add_argument(
+        "--consolidate",
+        action="store_true",
+        help=(
+            "After ingest, consolidate each session into fact records with "
+            "popoto.recipes.consolidation, using the --models answer model "
+            "(plan memory_hill_climb_round2_2026_12). Needs --judged."
+        ),
+    )
+    parser.add_argument(
+        "--consolidation-cache",
+        type=Path,
+        default=None,
+        help="JSONL cache of consolidation replies (harness; reused across runs).",
+    )
+    parser.add_argument(
+        "--consolidation-workers",
+        type=int,
+        default=8,
+        help="Threads consolidated in parallel per item (harness speed only).",
+    )
+    parser.add_argument(
+        "--models",
+        choices=tuple(judge_mod.MODEL_PAIRS),
+        default=judge_mod.DEFAULT_MODEL_PAIR,
+        help=(
+            "Answer + judge model pair for --judged (plan "
+            "memory_hill_climb_round2_2026_12). Default gpt-4o-mini for both; "
+            "fix one pair for a whole climb so steps stay comparable."
+        ),
+    )
+    parser.add_argument(
         "--max-items",
         type=int,
         default=None,
@@ -1640,13 +1677,13 @@ def _run_benchmark(args, bench_db):
             return 0
         logger.info(
             "Judged stage ON: pinned judge=%s generator=%s. Est. cost ~$%s "
-            "(~$%s/item).",
-            judge_mod.JUDGE_MODEL,
-            judge_mod.GENERATION_MODEL,
+            "(~$%s/item, priced at gpt-4o-mini).",
+            judge_mod.MODEL_PAIRS[args.models].judge_model,
+            judge_mod.MODEL_PAIRS[args.models].answer_model,
             est["usd_total_estimate"],
             est["usd_per_item"],
         )
-        judge_client = judge_mod.build_openai_client()
+        judge_client = judge_mod.build_openai_client(args.models)
         key_usage_before = judge_mod.openrouter_key_usage()
 
     answer_template = judge_mod.ANSWER_PROMPTS[args.answer_prompt]
@@ -1655,6 +1692,16 @@ def _run_benchmark(args, bench_db):
         assembler_options["max_items"] = args.max_items
     if args.neighbours:
         assembler_options["neighbours"] = args.neighbours
+    consolidation_provider = consolidation_stats = consolidation_cache = None
+    if args.consolidate:
+        if judge_client is None:
+            parser.error("--consolidate needs --judged (it uses the answer model)")
+        from tests.benchmarks import consolidation_axis
+
+        consolidation_stats = consolidation_axis.ConsolidationStats()
+        consolidation_provider, consolidation_cache = consolidation_axis.build_provider(
+            judge_client, args.consolidation_cache
+        )
     judge_pool = None
     judge_futures = []
     if judge_client is not None and args.judge_workers > 1:
@@ -1686,6 +1733,9 @@ def _run_benchmark(args, bench_db):
             memory_metadata=args.memory_metadata,
             use_now=not args.no_now,
             assembler_options=assembler_options,
+            consolidation_provider=consolidation_provider,
+            consolidation_stats=consolidation_stats,
+            consolidation_workers=args.consolidation_workers,
         )
         results.append(q_result)
 
@@ -1771,11 +1821,17 @@ def _run_benchmark(args, bench_db):
     # in the artifact (never fused into one ranking — #453).
     aggregate["memory_metadata"] = args.memory_metadata
     aggregate["assembler_options"] = assembler_options
+    if consolidation_stats is not None:
+        aggregate["consolidation"] = dict(
+            consolidation_stats.to_dict(),
+            cache_hits=consolidation_cache.hits,
+            cache_misses=consolidation_cache.misses,
+        )
     aggregate["now_passed"] = not args.no_now and args.memory_metadata != "none"
     judged_block = None
     if args.judged:
         judged_block = compute_judged_block(judged_results, s["n_total"])
-        aggregate["judge"] = judge_mod.judge_identity(args.answer_prompt)
+        aggregate["judge"] = judge_mod.judge_identity(args.answer_prompt, args.models)
         aggregate["judged"] = judged_block
         if args.official_judge:
             aggregate["official_judge"] = lme_official_judge.identity()

@@ -24,6 +24,7 @@ A single fact extracted from turn text:
 | `entities` | `list[str]` | Proper nouns / named entities mentioned in the fact. Empty if none identified (or the provider doesn't extract entities). |
 | `importance` | `float \| None` | Provider's opinion on importance, `[0.0, 1.0]`. `None` means "no opinion; use the caller-supplied default importance". |
 | `confidence` | `float \| None` | Provider's opinion on certainty, `[0.0, 1.0]`. `None` means "no opinion; leave the model's `ConfidenceField` at its default initial value". |
+| `kind`, `occurred_at`, `source_indices` | `str \| None`, `str \| None`, `list[int]` | Set only by thread consolidation: the fact's kind, its date as the model wrote it, and the numbered input lines it came from. Empty everywhere else; see [Consolidation](consolidation.md). |
 
 ### `AbstractExtractionProvider`
 
@@ -43,6 +44,7 @@ Implementations turn raw text into `ExtractedFact` records. Provider implementat
 | `RawTurnExtractionProvider` | 1, verbatim | none | the harness path (`popoto.integrations`) |
 | `HeuristicExtractionProvider` | one per sentence | none | `SubconsciousMemory` |
 | `ClaudeExtractionProvider` | model's choice | `popoto[anthropic]`, API key | opt-in only |
+| `ChatExtractionProvider` (`popoto.recipes.consolidation`) | model's choice, per thread | any `prompt -> text` function | [Consolidation](consolidation.md) |
 
 The two defaults differ deliberately. `SubconsciousMemory` keeps the
 heuristic for backward compatibility -- changing it would silently alter the

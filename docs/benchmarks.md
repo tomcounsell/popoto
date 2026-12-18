@@ -152,6 +152,10 @@ python -m tests.benchmarks.run_external \
 | `--answer-prompt NAME` | `reference` | `reference` (how to use dates, speakers, several memories) or `minimal` (the #458 prompt, byte for byte). The judge is the same for both. |
 | `--max-items N` | 20 | Records selected for the answer model (harness setting). |
 | `--neighbours N` | 0 | `ContextAssembler(neighbours=N)`: add N turns either side of each selected turn in its session. |
+| `--models PAIR` | `gpt-4o-mini` | Answer + judge model pair for `--judged`: `gpt-4o-mini` (both, provider pinned to OpenAI) or `muse-ember-1.1` (both, provider pinned to Meta, reasoning effort `minimal`). Recorded in the artifact's `judge` block. |
+| `--consolidate` | off | After ingest, consolidate each session into fact records with `popoto.recipes.consolidation`, using the pair's answer model. Needs `--judged`. |
+| `--consolidation-cache FILE` | none | JSONL cache of consolidation replies, keyed by model and prompt, reused across runs (harness only). |
+| `--consolidation-workers N` | 8 | Sessions consolidated in parallel per item (speed only). |
 | `--official-judge` | off | With `--judged` on `longmemeval-s`, also grade with LongMemEval's official per-type judge (`gpt-4o-2024-08-06`), reported in `judged.official` beside the headline. |
 | `--supersession ARM` | `none` | Supersession producer arm (#692). `none` is byte-identical to the committed baseline — no `ValidityField`, no protocol call. `content-identity` declares a `ValidityField` and routes every write through a label-blind `identity_of()` / `save_and_supersede()` pair. Non-`none` arms write `{slug}_{date}[_mode]_sup-{arm}[_nogate][_judged].{json,md}`, so they never overwrite a baseline artifact. See [Validity gating (V0)](#validity-gating-v0-three-arm-longmemeval-s-study). |
 | `--no-validity-gating` | off | With `--supersession content-identity`, disable read-time gating (`Defaults.VALIDITY_GATING_ENABLED = False`) so superseded records are still written and closed but never excluded from retrieval. No effect with `--supersession none`. |
@@ -865,8 +869,8 @@ Tried and not kept (development subset,
 `tests/benchmarks/fixtures/hill_climb_subset.json`): a per-session cap on
 selected turns (LongMemEval -4.0), oldest-first rendering (LoCoMo -2.0), and
 preferring memories dated inside a time the question names (LongMemEval flat,
-temporal -7.5). Cross-session consolidation was not attempted; see
-`docs/plans/memory_hill_climb_2026_12.md`.
+temporal -7.5). Cross-session consolidation was not attempted in round 1; it is
+round 2 below.
 
 ```bash
 export OPENROUTER_API_KEY=...   # or OPENAI_API_KEY
@@ -875,6 +879,58 @@ POPOTO_BENCH_DB=15 REDIS_URL=redis://localhost:6379/15 \
   --judge-workers 8 --neighbours 1
 # step 0: --memory-metadata none --answer-prompt minimal
 # step 1: --answer-prompt minimal;  step 2: no extra flags
+```
+
+#### Round 2: consolidation, on a cheaper model pair (December 2026)
+
+Round 2 switched answer model and judge to Meta's `muse-ember-1.1` (OpenRouter,
+provider pinned to Meta, reasoning effort `minimal`; `--models muse-ember-1.1`),
+about a quarter of gpt-4o-mini's cost per call, and fixed it for every step.
+Everything else is round 1's final setup (lexical, 20 turns, `neighbours=1`,
+reference prompt, Mem0 judge prompt).
+
+| Step (full datasets) | LoCoMo (1,540) | LongMemEval-S (500) | Gain from |
+|---|---:|---:|---|
+| Round 1 final, gpt-4o-mini answers + judge | 78.6 | 75.0 | — |
+| Same answers, re-judged by muse-ember-1.1 | 74.3 | 73.8 | (judge, not a step) |
+| Round 1 final, muse-ember-1.1 answers + judge | 79.7 | 83.8 | (model, not a step) |
+| 1. + consolidation (`consolidate_thread`; a matched fact brings in its turns) | **81.8** | **84.8** | popoto |
+
+Read the two rounds together through the middle rows: as a judge,
+muse-ember-1.1 agrees with gpt-4o-mini on 93.6% (LoCoMo) and 94.8%
+(LongMemEval-S) of labels and is stricter (it marks 4.4 and 1.2 points fewer
+CORRECT on the same answers, mostly partial lists); as an answer model it is
+better, by 5.4 on LoCoMo and 10.0 on LongMemEval-S under the same judge. A
+round-2 number is therefore not comparable to a round-1 number directly; the
+step rows are.
+
+Consolidation, paired 95% intervals against the round-2 baseline: LoCoMo +2.0
+[+0.4, +3.6], LongMemEval-S +1.0 [-1.2, +3.2] (multi-session +4.5). Two
+identical development-subset runs disagree on 4.3% (LoCoMo) and 2.0%
+(LongMemEval-S) of labels and differ by 0.7 and 2.0 points. The facts are
+written once per session by the same model (`ChatExtractionProvider` over the
+answer model); the harness caches its replies on disk so every run reads one
+extraction. Showing the fact text in the context instead of its turns lost
+2.5 on the LoCoMo subset, so the assembler substitutes the turns.
+
+Tried and not kept in round 2 (development subset): the days between each
+memory and the question date rendered beside it (LongMemEval +0.7, temporal
+flat); 40 selected turns instead of 20 on top of consolidation (LoCoMo +1.8,
+LongMemEval 0.0, twice the context; harness setting, not adopted).
+
+Spend for round 2: $15.37 summed from per-call cost (0 calls without a
+reported cost), about $12.2 of it the one-time consolidation of
+LongMemEval-S's 23,443 distinct sessions (development subset, then the rest). Artifacts:
+`tests/benchmarks/results/external/hill_climb_2026_12_round2/`, including the
+re-judged round-1 labels (`rejudge_*`, from
+`python -m tests.benchmarks.hill_climb rejudge`).
+
+```bash
+POPOTO_BENCH_DB=15 REDIS_URL=redis://localhost:6379/15 \
+  python -m tests.benchmarks.run_external --dataset longmemeval-s --judged \
+  --judge-workers 8 --neighbours 1 --models muse-ember-1.1 \
+  --consolidate --consolidation-cache consolidation_cache.jsonl
+# baseline: drop --consolidate and --consolidation-cache
 ```
 
 #### Earlier result: judged accuracy 0.36 on a two-dialogue subset

@@ -218,10 +218,14 @@ def _memory_meta_fields() -> dict:
         "occurred_at": popoto.DatetimeField(null=True, default=None),
         "thread": popoto.IndexedField(null=True, default=None),
         "turn_index": popoto.IntField(null=True, default=None),
+        "memory_kind": popoto.StringField(default="turn"),
+        "derived_from": popoto.ListField(default=list),
         "_memory_speaker_field": "speaker",
         "_memory_time_field": "occurred_at",
         "_memory_thread_field": "thread",
         "_memory_order_field": "turn_index",
+        "_memory_kind_field": "memory_kind",
+        "_memory_sources_field": "derived_from",
     }
 
 
@@ -487,8 +491,16 @@ class ExternalScenario(Scenario):
         memory_metadata: str = "speaker-time",
         use_now: bool = True,
         assembler_options: Optional[Dict[str, Any]] = None,
+        consolidation_provider: Optional[Any] = None,
+        consolidation_stats: Optional[Any] = None,
+        consolidation_workers: int = 8,
     ):
         super().__init__(overrides)
+        # Consolidation arm (plan memory_hill_climb_round2_2026_12): after
+        # ingest, each session is consolidated with popoto's own recipe.
+        self._consolidation_provider = consolidation_provider
+        self._consolidation_stats = consolidation_stats
+        self._consolidation_workers = consolidation_workers
         # Extra ContextAssembler kwargs under test (max_items, neighbours).
         # Empty = the assembler's own defaults.
         self._assembler_options = dict(assembler_options or {})
@@ -810,6 +822,18 @@ class ExternalScenario(Scenario):
                         logger.warning("graph edge build failed: %s", e)
                 prev_by_session[session_id] = turn_first_instance
 
+        if self._consolidation_provider is not None and self._saved_records:
+            from .. import consolidation_axis
+
+            consolidation_axis.consolidate_item(
+                self._model_class,
+                self._agent_id,
+                [getattr(r, "thread", None) for r in self._saved_records],
+                self._consolidation_provider,
+                stats=self._consolidation_stats,
+                workers=self._consolidation_workers,
+            )
+
     def _extract_units(self, content: str) -> List[tuple]:
         """Turn one turn's text into the record units to write.
 
@@ -1068,6 +1092,17 @@ class ExternalScenario(Scenario):
 
     def teardown(self) -> None:
         """Delete all Redis keys created during setup."""
+        if self._consolidation_provider is not None and self._model_class:
+            from .. import consolidation_axis
+
+            try:
+                consolidation_axis.drop_states(
+                    self._model_class,
+                    self._agent_id,
+                    [getattr(r, "thread", None) for r in self._saved_records],
+                )
+            except Exception as exc:  # noqa: BLE001 - teardown must not raise
+                logger.warning("consolidation state cleanup failed: %s", exc)
         for record in self._saved_records:
             try:
                 record.delete()

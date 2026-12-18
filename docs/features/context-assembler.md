@@ -210,6 +210,10 @@ Each `assemble()` reads every record of each thread a selected record belongs to
 
 On LoCoMo, `neighbours=1` lifted judged accuracy more than handing the model the same number of extra top-ranked turns did; see [Benchmarks](../benchmarks.md).
 
+#### Consolidated facts
+
+A model that declares `_memory_kind_field` and `_memory_sources_field` (`DefaultMemory` does) can hold facts written by [consolidation](consolidation.md) beside its turns. Facts rank like any other record; when one is selected, the turns it came from take its place (same partition, not already selected, inside the tag scope and `record_gate`, within `max_items` and `max_tokens`), and `neighbours` applies to them as usual. The context holds only original turns, rendered as before. A model that declares neither is unaffected.
+
 #### Answering from the assembled context
 
 How the model is told to use the memories matters as much as which memories it gets. In popoto's judged benchmark runs the most common wrong answer was a refusal ("I don't have that information") with the evidence sitting in the context, because the answer had to be put together from more than one memory or a relative date had to be resolved. This is the prompt the benchmark harness uses, and a reasonable starting point for your own; `{context}` is `result.formatted` from a `"content"` assembly:

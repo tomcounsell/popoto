@@ -39,7 +39,8 @@ import hashlib
 import os
 import re
 import time
-from typing import List, Protocol, Tuple
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Protocol, Tuple
 
 # ---------------------------------------------------------------------------
 # Pinned identity (issue #458 requirements 1 & 2)
@@ -198,6 +199,65 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_PROVIDER = "OpenAI"
 
 
+@dataclass(frozen=True)
+class ModelSettings:
+    """How one OpenRouter model id is called: the upstream it is pinned to,
+    and its reasoning effort (``None`` sends no reasoning field)."""
+
+    provider: str
+    reasoning_effort: Optional[str] = None
+
+
+#: Per-model call settings on OpenRouter, keyed by OpenRouter id. A model id
+#: not listed here and not under ``openai/`` cannot be called through
+#: OpenRouter (raised, so a typo never runs on an unpinned upstream).
+OPENROUTER_MODEL_SETTINGS: Dict[str, ModelSettings] = {
+    # Meta's own endpoint. Reasoning cannot be switched off on this model;
+    # "minimal" is the lowest effort it accepts, and reasoning tokens bill as
+    # output, so the effort is pinned with the model.
+    "meta/muse-ember-1.1": ModelSettings("Meta", "minimal"),
+}
+
+
+@dataclass(frozen=True)
+class ModelPair:
+    """A named, pinned (answer model, judge model) pair for a judged run."""
+
+    name: str
+    answer_model: str
+    judge_model: str
+
+
+#: Pairs selectable with ``run_external.py --models``. A climb fixes one pair
+#: for every step so steps stay comparable; the pair is recorded in the
+#: artifact's judge identity.
+MODEL_PAIRS: Dict[str, ModelPair] = {
+    "gpt-4o-mini": ModelPair("gpt-4o-mini", GENERATION_MODEL, JUDGE_MODEL),
+    "muse-ember-1.1": ModelPair(
+        "muse-ember-1.1", "meta/muse-ember-1.1", "meta/muse-ember-1.1"
+    ),
+}
+
+DEFAULT_MODEL_PAIR = "gpt-4o-mini"
+
+
+def _openrouter_id(model: str) -> str:
+    return model if "/" in model else f"openai/{model}"
+
+
+def openrouter_settings(model: str) -> ModelSettings:
+    """Provider pin and reasoning effort for ``model`` on OpenRouter."""
+    mid = _openrouter_id(model)
+    if mid.startswith("openai/"):
+        return ModelSettings(OPENROUTER_PROVIDER)
+    try:
+        return OPENROUTER_MODEL_SETTINGS[mid]
+    except KeyError:
+        raise ValueError(
+            f"no provider pin for {mid!r}; add it to OPENROUTER_MODEL_SETTINGS"
+        ) from None
+
+
 class ServedByWrongProviderError(RuntimeError):
     """Raised when OpenRouter reports a provider other than the pinned one."""
 
@@ -250,15 +310,23 @@ class UsageLedger:
 class _OpenAIAdapter:
     """Adapts an ``openai.OpenAI`` client to :class:`JudgeProtocol`.
 
-    With ``openrouter=True`` the pinned model ids are mapped to OpenRouter's
-    ``openai/`` namespace, every request pins :data:`OPENROUTER_PROVIDER` with
-    fallbacks off and asks for usage accounting, and the served provider is
-    checked. Either way, each call's usage is recorded in :attr:`ledger`.
+    With ``openrouter=True`` bare OpenAI model ids are mapped to OpenRouter's
+    ``openai/`` namespace, every request pins the model's provider (see
+    :func:`openrouter_settings`) with fallbacks off, sends its reasoning
+    effort when it has one, and asks for usage accounting; a call reported as
+    served by another provider is raised. Either way, each call's usage is
+    recorded in :attr:`ledger`. ``pair`` names the answer and judge models
+    :func:`generate_answer` and :func:`judge_answer` use with this client.
     """
 
-    def __init__(self, client, *, openrouter: bool = False) -> None:
+    def __init__(
+        self, client, *, openrouter: bool = False, pair: Optional[ModelPair] = None
+    ) -> None:
         self._client = client
         self._openrouter = openrouter
+        self.pair = pair or MODEL_PAIRS[DEFAULT_MODEL_PAIR]
+        self.answer_model = self.pair.answer_model
+        self.judge_model = self.pair.judge_model
         self.ledger = UsageLedger()
         self.endpoint = OPENROUTER_BASE_URL if openrouter else "openai"
 
@@ -272,15 +340,22 @@ class _OpenAIAdapter:
         kwargs: dict = {}
         if max_tokens is not None:
             kwargs["max_tokens"] = max_tokens
+        pinned = None
         if self._openrouter:
-            model = model if "/" in model else f"openai/{model}"
+            model = _openrouter_id(model)
+            settings = openrouter_settings(model)
+            pinned = settings.provider
             kwargs["extra_body"] = {
                 "provider": {
-                    "order": [OPENROUTER_PROVIDER],
+                    "order": [pinned],
                     "allow_fallbacks": False,
                 },
                 "usage": {"include": True},
             }
+            if settings.reasoning_effort is not None:
+                kwargs["extra_body"]["reasoning"] = {
+                    "effort": settings.reasoning_effort
+                }
         resp = self._client.chat.completions.create(
             model=model,
             messages=messages,
@@ -295,9 +370,11 @@ class _OpenAIAdapter:
             cost=_extra(usage, "cost") if usage is not None else None,
             provider=provider if self._openrouter else "openai",
         )
-        if self._openrouter and provider != OPENROUTER_PROVIDER:
+        # An unreported provider is recorded as such, not raised: the request
+        # already pinned the upstream with fallbacks off.
+        if pinned is not None and provider is not None and provider != pinned:
             raise ServedByWrongProviderError(
-                f"call served by {provider!r}, pinned {OPENROUTER_PROVIDER!r}"
+                f"call served by {provider!r}, pinned {pinned!r}"
             )
         return resp.choices[0].message.content or ""
 
@@ -338,7 +415,7 @@ def is_judge_available() -> bool:
     return True
 
 
-def build_openai_client() -> JudgeProtocol:
+def build_openai_client(pair: str = DEFAULT_MODEL_PAIR) -> JudgeProtocol:
     """Construct a live :class:`JudgeProtocol` for the pinned models.
 
     Uses OpenRouter when ``OPENROUTER_API_KEY`` is set (pinned provider, usage
@@ -346,9 +423,13 @@ def build_openai_client() -> JudgeProtocol:
     ``openai`` (optional extra). Call :func:`is_judge_available` first to skip
     gracefully.
 
+    ``pair`` names an entry of :data:`MODEL_PAIRS`; a pair whose models live
+    outside OpenAI needs ``OPENROUTER_API_KEY``.
+
     Raises:
         RuntimeError: If ``openai`` is not installed or no API key is set.
     """
+    model_pair = MODEL_PAIRS[pair]
     router_key = os.environ.get("OPENROUTER_API_KEY")
     if not (router_key or os.environ.get("OPENAI_API_KEY")):
         raise RuntimeError(
@@ -366,8 +447,11 @@ def build_openai_client() -> JudgeProtocol:
         return _OpenAIAdapter(
             openai.OpenAI(base_url=OPENROUTER_BASE_URL, api_key=router_key),
             openrouter=True,
+            pair=model_pair,
         )
-    return _OpenAIAdapter(openai.OpenAI())
+    if pair != DEFAULT_MODEL_PAIR:
+        raise RuntimeError(f"model pair {pair!r} needs OPENROUTER_API_KEY")
+    return _OpenAIAdapter(openai.OpenAI(), pair=model_pair)
 
 
 def openrouter_key_usage() -> float | None:
@@ -440,7 +524,8 @@ def generate_answer(
 ) -> str:
     """Generate an answer to ``question`` grounded in ``context_texts``.
 
-    Uses the pinned :data:`GENERATION_MODEL` at :data:`JUDGE_TEMPERATURE`.
+    Uses the client's pair answer model (``client.answer_model``), else the
+    pinned :data:`GENERATION_MODEL`, at :data:`JUDGE_TEMPERATURE`.
 
     Args:
         client: A :class:`JudgeProtocol` (live or fake).
@@ -462,7 +547,7 @@ def generate_answer(
     template = prompt_template or ANSWER_GENERATION_PROMPT
     prompt = template.format(context=context, question=question)
     content = client.chat(
-        model=GENERATION_MODEL,
+        model=getattr(client, "answer_model", GENERATION_MODEL),
         messages=[{"role": "user", "content": prompt}],
         temperature=JUDGE_TEMPERATURE,
     )
@@ -510,7 +595,8 @@ def judge_answer(
 ) -> Tuple[str, str]:
     """Judge ``generated_answer`` against ``gold_answer`` via the Mem0/GAM prompt.
 
-    Uses the pinned :data:`JUDGE_MODEL` + :data:`LLM_JUDGE_PROMPT` at
+    Uses the client's pair judge model (``client.judge_model``), else the
+    pinned :data:`JUDGE_MODEL`, with :data:`LLM_JUDGE_PROMPT` at
     :data:`JUDGE_TEMPERATURE`.
 
     Args:
@@ -529,7 +615,7 @@ def judge_answer(
         generated_answer=generated_answer,
     )
     raw = client.chat(
-        model=JUDGE_MODEL,
+        model=getattr(client, "judge_model", JUDGE_MODEL),
         messages=[
             {"role": "system", "content": JUDGE_SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
@@ -584,8 +670,34 @@ def estimate_cost(n_items: int) -> dict:
     }
 
 
-def judge_identity(answer_prompt: str = "reference") -> dict:
-    """Return the pinned judge-identity block recorded in every judged artifact."""
+def judge_identity(
+    answer_prompt: str = "reference", pair: str = DEFAULT_MODEL_PAIR
+) -> dict:
+    """Return the pinned judge-identity block recorded in every judged artifact.
+
+    The default pair's block is unchanged from before pairs existed; another
+    pair adds ``model_pair`` and each model's provider pin and reasoning
+    effort.
+    """
+    if pair != DEFAULT_MODEL_PAIR:
+        mp = MODEL_PAIRS[pair]
+        ident = {
+            "protocol": "mem0/gam",
+            "protocol_ref": "arXiv:2504.19413",
+            "model_pair": mp.name,
+            "judge_model": mp.judge_model,
+            "generation_model": mp.answer_model,
+            "temperature": JUDGE_TEMPERATURE,
+            "judge_prompt_sha256": prompt_sha256(LLM_JUDGE_PROMPT),
+            "generation_prompt": answer_prompt,
+            "generation_prompt_sha256": prompt_sha256(ANSWER_PROMPTS[answer_prompt]),
+            "endpoint": endpoint_name(),
+        }
+        for role, model in (("judge", mp.judge_model), ("generation", mp.answer_model)):
+            st = openrouter_settings(model)
+            ident[f"{role}_provider_pin"] = st.provider
+            ident[f"{role}_reasoning_effort"] = st.reasoning_effort
+        return ident
     return {
         "protocol": "mem0/gam",
         "protocol_ref": "arXiv:2504.19413",

@@ -411,7 +411,9 @@ def test_main_judged_graceful_skip_without_key(monkeypatch, tmp_path):
 def test_main_judged_end_to_end_mocked(monkeypatch, tmp_path):
     monkeypatch.setattr(judge_mod, "is_judge_available", lambda: True)
     fake = FakeClient(gen_answer="a shell necklace", judge_label="CORRECT")
-    monkeypatch.setattr(judge_mod, "build_openai_client", lambda: fake)
+    monkeypatch.setattr(
+        judge_mod, "build_openai_client", lambda pair="gpt-4o-mini": fake
+    )
     rc = _run_main(
         monkeypatch,
         [
@@ -450,7 +452,9 @@ def test_main_judge_workers_matches_serial(monkeypatch, tmp_path):
     out = {}
     for workers in ("1", "3"):
         fake = FakeClient(gen_answer="a shell necklace", judge_label="CORRECT")
-        monkeypatch.setattr(judge_mod, "build_openai_client", lambda: fake)
+        monkeypatch.setattr(
+            judge_mod, "build_openai_client", lambda pair="gpt-4o-mini": fake
+        )
         d = tmp_path / workers
         rc = _run_main(
             monkeypatch,

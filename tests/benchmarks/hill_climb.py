@@ -16,6 +16,12 @@ Two jobs, both pure over files so they are testable offline:
     score, label, generated answer, retrieval metric, judge identity and cost
     is kept, so ``compare`` gives the same result on slimmed files.
 
+``rejudge ARTIFACT.json OUT.json --models PAIR``
+    Re-judge an artifact's stored answers with another model pair's judge
+    (same Mem0 prompt, same gold answers from the dataset) and report how often
+    its labels agree with the stored ones: the capability test for a cheaper
+    judge (plan memory_hill_climb_round2_2026_12, step 0).
+
 ``compare A.json B.json``
     Paired comparison of two judged artifacts on the questions both scored:
     accuracy of each, the difference, how many labels flipped each way, a
@@ -153,6 +159,87 @@ def slim(artifact: dict) -> dict:
     return out
 
 
+def rejudge_labels(
+    artifact: dict, items_by_id: dict, judge_fn, workers: int = 1
+) -> Dict[str, str]:
+    """``{item_id: label}`` from ``judge_fn(question, gold, answer)`` over the
+    artifact's scored items (judged ok, not adversarial).
+
+    Items missing from ``items_by_id`` are skipped. A ``judge_fn`` that raises
+    leaves the item out (an error, not a label).
+    """
+    todo = []
+    for q in artifact.get("questions", []):
+        j = q.get("judged")
+        if not j or j.get("judge_status") != "ok" or j.get("adversarial"):
+            continue
+        item = items_by_id.get(q["item_id"])
+        if item is None:
+            continue
+        gold = str((item.metadata or {}).get("answer", "") or "")
+        todo.append((q["item_id"], item.query, gold, j.get("generated_answer", "")))
+
+    def one(t):
+        try:
+            return t[0], judge_fn(t[1], t[2], t[3])
+        except Exception:  # noqa: BLE001 - counted as missing, not a label
+            return t[0], None
+
+    if workers > 1:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(one, todo))
+    else:
+        results = [one(t) for t in todo]
+    return {i: lab for i, lab in results if lab is not None}
+
+
+def label_agreement(artifact: dict, new_labels: Dict[str, str]) -> dict:
+    """How the re-judged labels agree with the artifact's stored labels.
+
+    ``stricter`` counts stored CORRECT judged WRONG, ``more_lenient`` the
+    reverse; ``disagreements`` lists their ids (for reading by hand).
+    """
+    stored = _labels(artifact)
+    common = sorted(set(stored) & set(new_labels))
+    stricter, lenient = [], []
+    for i in common:
+        old_ok = stored[i][1]
+        new_ok = new_labels[i] == "CORRECT"
+        if old_ok and not new_ok:
+            stricter.append(i)
+        elif new_ok and not old_ok:
+            lenient.append(i)
+    n = len(common)
+    return {
+        "n": n,
+        "missing": len(set(stored) - set(new_labels)),
+        "agreement": round((n - len(stricter) - len(lenient)) / n, 4) if n else None,
+        "stored_accuracy": (
+            round(sum(1 for i in common if stored[i][1]) / n, 4) if n else None
+        ),
+        "rejudged_accuracy": (
+            round(sum(1 for i in common if new_labels[i] == "CORRECT") / n, 4)
+            if n
+            else None
+        ),
+        "stricter": len(stricter),
+        "more_lenient": len(lenient),
+        "disagreements": {"stricter": stricter, "more_lenient": lenient},
+    }
+
+
+def _dataset_items(name: str) -> dict:
+    if name == "locomo":
+        from tests.benchmarks.datasets.locomo import iter_items
+    elif name in ("longmemeval-s", "longmemeval_s"):
+        from tests.benchmarks.datasets.longmemeval_s import iter_items
+    else:
+        raise SystemExit(f"rejudge: unsupported dataset {name!r}")
+    return {it.item_id: it for it in iter_items()}
+
+
 def _format(result: dict) -> str:
     lines = []
 
@@ -185,6 +272,11 @@ def main(argv=None) -> int:
     sl = sub.add_parser("slim", help="drop memory texts from a judged artifact")
     sl.add_argument("src", type=Path)
     sl.add_argument("dst", type=Path)
+    rj = sub.add_parser("rejudge", help="re-judge stored answers with a pair")
+    rj.add_argument("src", type=Path)
+    rj.add_argument("dst", type=Path)
+    rj.add_argument("--models", required=True)
+    rj.add_argument("--workers", type=int, default=8)
     cp = sub.add_parser("compare", help="paired comparison of two artifacts")
     cp.add_argument("a", type=Path)
     cp.add_argument("b", type=Path)
@@ -211,6 +303,47 @@ def main(argv=None) -> int:
             + "\n"
         )
         print(f"wrote {args.dst} ({args.dst.stat().st_size // 1024} KB)")
+        return 0
+
+    if args.cmd == "rejudge":
+        from tests.benchmarks import judge as judge_mod
+
+        art = json.loads(args.src.read_text())
+        client = judge_mod.build_openai_client(args.models)
+        before = judge_mod.openrouter_key_usage()
+
+        def judge_fn(question, gold, answer):
+            return judge_mod.call_with_retry(
+                lambda: judge_mod.judge_answer(client, question, gold, answer)
+            )[0]
+
+        labels = rejudge_labels(
+            art, _dataset_items(art["dataset"]), judge_fn, workers=args.workers
+        )
+        after = judge_mod.openrouter_key_usage()
+        out = {
+            "source": str(args.src),
+            "dataset": art["dataset"],
+            "judge": judge_mod.judge_identity(pair=args.models),
+            "agreement": label_agreement(art, labels),
+            "labels": labels,
+            "usage": dict(
+                client.ledger.to_dict(),
+                key_usage_delta_usd=(
+                    round(after - before, 6)
+                    if before is not None and after is not None
+                    else None
+                ),
+            ),
+        }
+        args.dst.write_text(json.dumps(out, indent=1) + "\n")
+        a = out["agreement"]
+        print(
+            f"{art['dataset']}: n={a['n']} agreement={a['agreement']} "
+            f"stored={a['stored_accuracy']} rejudged={a['rejudged_accuracy']} "
+            f"stricter={a['stricter']} lenient={a['more_lenient']} "
+            f"missing={a['missing']} cost=${out['usage']['cost_usd']}"
+        )
         return 0
 
     result = compare(json.loads(args.a.read_text()), json.loads(args.b.read_text()))

@@ -1388,7 +1388,11 @@ def _memory_prefix(
 
 
 def _serialize_record(
-    record, output_format, content_field=None, speaker_field=None, time_field=None
+    record,
+    output_format,
+    content_field=None,
+    speaker_field=None,
+    time_field=None,
 ) -> str:
     """Serialize one record to the exact per-record slice the formatter emits.
 
@@ -1805,6 +1809,14 @@ class ContextAssembler:
         self._order_field_name = self._resolve_memory_field(
             model_class, order_field, "_memory_order_field", "order_field"
         )
+        # Consolidated facts (popoto.recipes.consolidation): declared only.
+        # A selected fact is replaced by its source turns (_substitute_sources).
+        self._kind_field_name = self._resolve_memory_field(
+            model_class, None, "_memory_kind_field", "kind_field"
+        )
+        self._sources_field_name = self._resolve_memory_field(
+            model_class, None, "_memory_sources_field", "sources_field"
+        )
         if int(neighbours) < 0:
             raise ValueError("neighbours must be >= 0")
         self.neighbours = int(neighbours)
@@ -2143,6 +2155,72 @@ class ContextAssembler:
                 keyed.append((k, r))
         keyed.sort(key=lambda kr: kr[0])
         return [r for _, r in keyed]
+
+    def _substitute_sources(
+        self,
+        selected: list[Any],
+        filters: dict[str, Any],
+        excluded_keys: set[str] | None,
+        allowed_tag_keys: set[str] | None = None,
+        record_gate: Callable[[Any], bool] | None = None,
+    ) -> list[Any]:
+        """Each selected consolidated fact gives way to the turns it came from.
+
+        Facts (records whose declared ``_memory_kind_field`` is ``"fact"``,
+        written by :mod:`popoto.recipes.consolidation`) are retrieval keys,
+        not context: a fact can be matched, and its place in the selection
+        goes to its ``_memory_sources_field`` turns, so the context holds
+        only original turns. Measured against showing the fact text itself,
+        this read better on both LoCoMo and LongMemEval-S (plan
+        memory_hill_climb_round2_2026_12). A fact whose sources are all gone
+        contributes nothing. A source turn is admitted only from the same partition (every
+        ``filters`` value matches), when not excluded, inside the tag scope
+        and passing ``record_gate`` (fail closed on error), and once. The
+        result keeps rank order and is capped at ``max_items``.
+        """
+        kind_field = self._kind_field_name or ""
+        sources_field = self._sources_field_name
+        out: list[Any] = []
+        seen: set[str] = set()
+
+        def admit(r: Any) -> None:
+            k = _get_key(r)
+            if k in seen:
+                return
+            seen.add(k)
+            out.append(r)
+
+        for r in selected:
+            if getattr(r, kind_field, None) != "fact":
+                admit(r)
+                continue
+            keys = (getattr(r, sources_field, None) if sources_field else None) or []
+            for key in keys:
+                if key in seen or (excluded_keys and key in excluded_keys):
+                    continue
+                if allowed_tag_keys is not None and key not in allowed_tag_keys:
+                    continue
+                try:
+                    src = self.model_class.query.get(redis_key=key)
+                except OUTAGE_ERRORS:
+                    raise
+                except Exception as e:
+                    logger.warning("source lookup failed for %r: %s", key, e)
+                    continue
+                if src is None or getattr(src, kind_field, None) == "fact":
+                    continue
+                if any(getattr(src, f, None) != v for f, v in filters.items()):
+                    continue
+                if record_gate is not None:
+                    try:
+                        visible = record_gate(src)
+                    except Exception as e:
+                        logger.warning("record_gate denied a source on error: %s", e)
+                        visible = False
+                    if not visible:
+                        continue
+                admit(src)
+        return out[: self.max_items]
 
     def _expand_neighbours(
         self,
@@ -2570,6 +2648,10 @@ class ContextAssembler:
         # --- Budget selection ---
         # max_items cap
         selected = merged[: self.max_items]
+        if self._kind_field_name and self._sources_field_name and selected:
+            selected = self._substitute_sources(
+                selected, filters, excluded_valid_keys, allowed_tag_keys, record_gate
+            )
 
         # max_tokens cap — greedy first-fit in rank order (skip, not break):
         # a record that does not fit is skipped and the loop continues, so

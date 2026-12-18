@@ -633,3 +633,154 @@ def test_slim_keeps_scores_and_drops_memory_texts():
     assert hill_climb.compare(a, a) == hill_climb.compare(s, s)
     # The input is not mutated.
     assert "retrieved_contents" in a["questions"][0]["metadata"]
+
+
+# ---------------------------------------------------------------------------
+# Model pairs (plan memory_hill_climb_round2_2026_12, step 0)
+# ---------------------------------------------------------------------------
+
+
+def test_default_pair_is_gpt_4o_mini_and_identity_unchanged(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test")
+    assert judge_mod.DEFAULT_MODEL_PAIR == "gpt-4o-mini"
+    pair = judge_mod.MODEL_PAIRS["gpt-4o-mini"]
+    assert (pair.answer_model, pair.judge_model) == ("gpt-4o-mini", "gpt-4o-mini")
+    # The default block has exactly the keys it had before pairs existed.
+    assert judge_mod.judge_identity("reference", "gpt-4o-mini") == (
+        judge_mod.judge_identity("reference")
+    )
+    assert set(judge_mod.judge_identity()) == {
+        "protocol",
+        "protocol_ref",
+        "judge_model",
+        "generation_model",
+        "temperature",
+        "judge_prompt_sha256",
+        "generation_prompt",
+        "generation_prompt_sha256",
+        "endpoint",
+        "provider_pin",
+    }
+
+
+def test_muse_pair_request_pins_meta_and_sends_reasoning_effort():
+    client, comp = _client(provider="Meta")
+    pair = judge_mod.MODEL_PAIRS["muse-ember-1.1"]
+    adapter = judge_mod._OpenAIAdapter(client, openrouter=True, pair=pair)
+    judge_mod.generate_answer(adapter, "q?", ["m"])
+    judge_mod.judge_answer(adapter, "q?", "gold", "ans")
+    for req in comp.requests:
+        assert req["model"] == "meta/muse-ember-1.1"
+        assert req["extra_body"]["provider"] == {
+            "order": ["Meta"],
+            "allow_fallbacks": False,
+        }
+        assert req["extra_body"]["reasoning"] == {"effort": "minimal"}
+        assert req["extra_body"]["usage"] == {"include": True}
+    assert adapter.ledger.to_dict()["providers"] == {"Meta": 2}
+
+
+def test_openai_models_send_no_reasoning_field():
+    client, comp = _client()
+    adapter = judge_mod._OpenAIAdapter(client, openrouter=True)
+    adapter.chat("gpt-4o-mini", [], 0)
+    assert "reasoning" not in comp.requests[0]["extra_body"]
+
+
+def test_muse_pair_served_by_other_provider_is_an_error():
+    client, _ = _client(provider="Google")
+    pair = judge_mod.MODEL_PAIRS["muse-ember-1.1"]
+    adapter = judge_mod._OpenAIAdapter(client, openrouter=True, pair=pair)
+    with pytest.raises(judge_mod.ServedByWrongProviderError):
+        adapter.chat(pair.judge_model, [], 0)
+
+
+def test_unreported_provider_is_recorded_not_raised():
+    client, _ = _client(provider=None)
+    adapter = judge_mod._OpenAIAdapter(client, openrouter=True)
+    assert adapter.chat("gpt-4o-mini", [], 0) == "ok"
+    assert adapter.ledger.to_dict()["providers"] == {"(unreported)": 1}
+
+
+def test_unknown_openrouter_model_has_no_pin_and_is_refused():
+    client, comp = _client()
+    adapter = judge_mod._OpenAIAdapter(client, openrouter=True)
+    with pytest.raises(ValueError):
+        adapter.chat("someone/unpinned-model", [], 0)
+    assert comp.requests == []
+
+
+def test_muse_pair_identity_records_pair_pins_and_efforts(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test")
+    ident = judge_mod.judge_identity("reference", "muse-ember-1.1")
+    assert ident["model_pair"] == "muse-ember-1.1"
+    assert ident["judge_model"] == ident["generation_model"] == "meta/muse-ember-1.1"
+    assert ident["judge_provider_pin"] == "Meta"
+    assert ident["judge_reasoning_effort"] == "minimal"
+    # The prompts are the same whichever pair runs.
+    base = judge_mod.judge_identity("reference")
+    assert ident["judge_prompt_sha256"] == base["judge_prompt_sha256"]
+    assert ident["generation_prompt_sha256"] == base["generation_prompt_sha256"]
+
+
+def test_build_client_carries_pair(monkeypatch):
+    pytest.importorskip("openai")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test")
+    c = judge_mod.build_openai_client("muse-ember-1.1")
+    assert c.answer_model == c.judge_model == "meta/muse-ember-1.1"
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    with pytest.raises(RuntimeError):
+        judge_mod.build_openai_client("muse-ember-1.1")
+
+
+def _art(labels):
+    return {
+        "questions": [
+            {
+                "item_id": i,
+                "metadata": {"question_type": "t"},
+                "judged": {
+                    "judge_status": "ok",
+                    "adversarial": adv,
+                    "judge_label": lab,
+                    "generated_answer": f"ans-{i}",
+                },
+            }
+            for i, lab, adv in labels
+        ]
+    }
+
+
+def test_rejudge_labels_and_agreement():
+    art = _art(
+        [
+            ("a", "CORRECT", False),
+            ("b", "CORRECT", False),
+            ("c", "WRONG", False),
+            ("d", "WRONG", False),
+            ("adv", "CORRECT", True),
+        ]
+    )
+    items = {
+        i: BenchmarkItem(i, [], f"q-{i}?", set(), {"answer": f"g-{i}"})
+        for i in ("a", "b", "c", "d", "adv")
+    }
+    seen = []
+
+    def judge_fn(q, gold, ans):
+        seen.append((q, gold, ans))
+        if q == "q-d?":
+            raise RuntimeError("api down")
+        return {"q-a?": "CORRECT", "q-b?": "WRONG", "q-c?": "CORRECT"}[q]
+
+    labels = hill_climb.rejudge_labels(art, items, judge_fn)
+    assert labels == {"a": "CORRECT", "b": "WRONG", "c": "CORRECT"}
+    assert ("q-a?", "g-a", "ans-a") in seen
+    assert all(q != "q-adv?" for q, _, _ in seen)  # adversarial never re-judged
+    agr = hill_climb.label_agreement(art, labels)
+    assert agr["n"] == 3 and agr["missing"] == 1
+    assert agr["agreement"] == pytest.approx(1 / 3, abs=1e-4)
+    assert agr["disagreements"] == {"stricter": ["b"], "more_lenient": ["c"]}
+    assert agr["stored_accuracy"] == pytest.approx(2 / 3, abs=1e-4)
+    assert agr["rejudged_accuracy"] == pytest.approx(2 / 3, abs=1e-4)
