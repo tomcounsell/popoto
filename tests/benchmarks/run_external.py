@@ -352,6 +352,7 @@ def run_item(
     supersession_arm: str = "none",
     memory_metadata: str = "speaker-time",
     use_now: bool = True,
+    assembler_options: dict | None = None,
 ) -> QuestionResult:
     """Run a single benchmark item through ExternalScenario.
 
@@ -375,6 +376,7 @@ def run_item(
         supersession_arm=supersession_arm,
         memory_metadata=memory_metadata,
         use_now=use_now,
+        assembler_options=assembler_options,
     )
     scenario_result = scenario.execute()
 
@@ -1310,6 +1312,23 @@ def main():
         ),
     )
     parser.add_argument(
+        "--max-per-thread",
+        type=int,
+        default=None,
+        help=(
+            "ContextAssembler max_per_thread: cap selected turns per session "
+            "(plan memory_hill_climb_2026_12, step 5). Default: no cap."
+        ),
+    )
+    parser.add_argument(
+        "--time-order",
+        action="store_true",
+        help=(
+            "ContextAssembler time_order: list the context oldest first "
+            "(plan memory_hill_climb_2026_12, step 4)."
+        ),
+    )
+    parser.add_argument(
         "--official-judge",
         action="store_true",
         help=(
@@ -1628,6 +1647,11 @@ def _run_benchmark(args, bench_db):
         key_usage_before = judge_mod.openrouter_key_usage()
 
     answer_template = judge_mod.ANSWER_PROMPTS[args.answer_prompt]
+    assembler_options = {}
+    if args.max_per_thread:
+        assembler_options["max_per_thread"] = args.max_per_thread
+    if args.time_order:
+        assembler_options["time_order"] = True
     judge_pool = None
     judge_futures = []
     if judge_client is not None and args.judge_workers > 1:
@@ -1658,6 +1682,7 @@ def _run_benchmark(args, bench_db):
             supersession_arm=args.supersession,
             memory_metadata=args.memory_metadata,
             use_now=not args.no_now,
+            assembler_options=assembler_options,
         )
         results.append(q_result)
 
@@ -1742,6 +1767,7 @@ def _run_benchmark(args, bench_db):
     # the retrieval question detail so recall and judged accuracy sit side by side
     # in the artifact (never fused into one ranking — #453).
     aggregate["memory_metadata"] = args.memory_metadata
+    aggregate["assembler_options"] = assembler_options
     aggregate["now_passed"] = not args.no_now and args.memory_metadata != "none"
     judged_block = None
     if args.judged:

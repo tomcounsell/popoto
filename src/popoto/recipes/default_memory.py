@@ -54,6 +54,10 @@ Field choices and why:
     ``"content"`` format renders it (``[2023-05-08 Mon] text``), so relative
     dates in the memory ("last Saturday") and questions about when can be
     answered. Store aware UTC datetimes.
+``thread`` (StringField, optional)
+    The conversation, session or document a memory came from. Unset by
+    default; ``ContextAssembler(max_per_thread=N)`` uses it to keep one
+    thread from filling the whole context.
 
 ``NeverRecordMixin``
     The never-record firewall (#561). Included where ``WriteFilterMixin``
@@ -167,13 +171,16 @@ class DefaultMemory(NeverRecordMixin, AccessTrackerMixin, Model):
     associations = CoOccurrenceField()
     speaker = StringField(null=True, default=None)
     occurred_at = DatetimeField(null=True, default=None)
+    thread = StringField(null=True, default=None)
 
     #: Fields ``ContextAssembler`` renders before the text in its
-    #: ``"content"`` output (``- [2023-05-08 Mon] Alex: text``). Declared
-    #: here rather than inferred from field names, so other models that
-    #: happen to have a ``speaker`` field render exactly as before.
+    #: ``"content"`` output (``- [2023-05-08 Mon] Alex: text``), and the
+    #: thread its ``max_per_thread`` cap reads. Declared here rather than
+    #: inferred from field names, so other models that happen to have a
+    #: ``speaker`` or ``thread`` field behave exactly as before.
     _memory_speaker_field = "speaker"
     _memory_time_field = "occurred_at"
+    _memory_thread_field = "thread"
 
     #: Cap on records per ``agent_id``. See ``Defaults`` for the rationale.
     _max_records_per_agent = Defaults.DEFAULT_MEMORY_MAX_RECORDS_PER_AGENT

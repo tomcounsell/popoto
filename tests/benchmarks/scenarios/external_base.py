@@ -216,8 +216,10 @@ def _memory_meta_fields() -> dict:
     return {
         "speaker": popoto.StringField(null=True, default=None),
         "occurred_at": popoto.DatetimeField(null=True, default=None),
+        "thread": popoto.StringField(null=True, default=None),
         "_memory_speaker_field": "speaker",
         "_memory_time_field": "occurred_at",
+        "_memory_thread_field": "thread",
     }
 
 
@@ -237,6 +239,8 @@ def _speaker_time_kwargs(turn: Dict[str, Any]) -> Dict[str, Any]:
     date = turn.get("session_date")
     if date is not None:
         out["occurred_at"] = datetime.fromtimestamp(date, tz=timezone.utc)
+    if turn.get("session_id"):
+        out["thread"] = str(turn["session_id"])
     return out
 
 
@@ -480,8 +484,12 @@ class ExternalScenario(Scenario):
         supersession_arm: str = "none",
         memory_metadata: str = "speaker-time",
         use_now: bool = True,
+        assembler_options: Optional[Dict[str, Any]] = None,
     ):
         super().__init__(overrides)
+        # Extra ContextAssembler kwargs under test (max_per_thread,
+        # time_order, ...). Empty = the assembler's own defaults.
+        self._assembler_options = dict(assembler_options or {})
         if memory_metadata not in MEMORY_METADATA_CHOICES:
             raise ValueError(
                 f"Unknown memory_metadata arm {memory_metadata!r}; choose from "
@@ -643,6 +651,7 @@ class ExternalScenario(Scenario):
                 retrieval_mode="auto",
                 graph_traversal_relationship_fields=["prev_turn"],
                 output_format="content",
+                **self._assembler_options,
             )
         else:
             self._assembler = ContextAssembler(
@@ -651,6 +660,7 @@ class ExternalScenario(Scenario):
                 max_items=MAX_ITEMS,
                 retrieval_mode="auto",
                 output_format="content",
+                **self._assembler_options,
             )
 
         prev_by_session: Dict[str, Any] = {}

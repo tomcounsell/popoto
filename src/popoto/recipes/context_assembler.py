@@ -1323,6 +1323,52 @@ def _resolve_content_text(record, content_field) -> str:
     return best
 
 
+def _cap_per_thread(records, thread_field, cap):
+    """Stable partition: records within ``cap`` per thread first, overflow after."""
+    counts: dict = {}
+    head, tail = [], []
+    for r in records:
+        t = getattr(r, thread_field, None)
+        if t is None or t == "":
+            head.append(r)
+            continue
+        counts[t] = counts.get(t, 0) + 1
+        (head if counts[t] <= cap else tail).append(r)
+    return head + tail
+
+
+def _time_sort_key(val):
+    """Comparable epoch for a time value, or ``None`` if it has no usable time."""
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        return float(val)
+    if isinstance(val, _dt.datetime):
+        if val.tzinfo is None:
+            val = val.replace(tzinfo=_dt.timezone.utc)
+        return val.timestamp()
+    if isinstance(val, _dt.date):
+        return float(
+            _dt.datetime(
+                val.year, val.month, val.day, tzinfo=_dt.timezone.utc
+            ).timestamp()
+        )
+    return None
+
+
+def _time_ordered(records, serialized, time_field):
+    """``serialized`` reordered oldest first, when every record has a time.
+
+    Ties keep rank order. Any record without a usable time leaves the order
+    unchanged: a partial sort would scatter untimed memories arbitrarily.
+    """
+    keys = [_time_sort_key(getattr(r, time_field, None)) for r in records]
+    if not keys or any(k is None for k in keys):
+        return serialized
+    order = sorted(range(len(serialized)), key=lambda i: (keys[i], i))
+    return [serialized[i] for i in order]
+
+
 def _format_memory_time(val) -> str:
     """Render an event time for the ``"content"`` format: ``2023-05-08 Mon``.
 
@@ -1575,6 +1621,22 @@ class ContextAssembler:
             that holds a value renders as ``"- [2023-05-08 Mon] text"``.
             Default ``None`` — taken from ``_memory_time_field``
             (``DefaultMemory`` declares ``"occurred_at"``), never inferred.
+        thread_field: Field naming the conversation, session or document a
+            memory came from. Default ``None`` — taken from the model class's
+            ``_memory_thread_field`` (``DefaultMemory`` declares
+            ``"thread"``). Used by ``max_per_thread``.
+        max_per_thread: Optional cap on how many selected records may share
+            one ``thread_field`` value. Records over the cap move behind the
+            others in rank order, so they still back-fill when too few
+            threads match; records with no thread value are never capped.
+            Spreads the context across conversations, so a question whose
+            answer is scattered over several is not crowded out by one
+            long, keyword-rich thread. Default ``None`` (no cap).
+        time_order: When True and every selected record holds a
+            ``time_field`` value, the ``formatted`` output lists them oldest
+            first; ``AssemblyResult.records`` stays in rank order. Lets the
+            reader follow a sequence of events and work out what came first.
+            Default False.
         token_counter: Optional ``callable(serialized_text: str) -> int``.
             Receives the exact serialized per-record string the formatter
             emits for the active ``output_format`` (never the record
@@ -1643,6 +1705,9 @@ class ContextAssembler:
         content_field: str | None = None,
         speaker_field: str | None = None,
         time_field: str | None = None,
+        thread_field: str | None = None,
+        max_per_thread: int | None = None,
+        time_order: bool = False,
     ):
         self.model_class = model_class
         self.score_weights = score_weights
@@ -1757,6 +1822,13 @@ class ContextAssembler:
         self._time_field_name = self._resolve_memory_field(
             model_class, time_field, "_memory_time_field", "time_field"
         )
+        self._thread_field_name = self._resolve_memory_field(
+            model_class, thread_field, "_memory_thread_field", "thread_field"
+        )
+        if max_per_thread is not None and int(max_per_thread) < 1:
+            raise ValueError("max_per_thread must be a positive int or None")
+        self.max_per_thread = int(max_per_thread) if max_per_thread else None
+        self.time_order = bool(time_order)
 
         # Confidence-gate construction-time validation (issue #463). The gate
         # is opt-in — no-op unless confidence_gate_threshold is set — but
@@ -2410,6 +2482,15 @@ class ContextAssembler:
                 gate_stats["gate_rejected"] = len(merged) - len(gate_kept)
             merged = gate_kept
 
+        # --- Thread diversity (opt-in) ---
+        # Stable partition of the ranked candidates: those within each
+        # thread's cap keep their order up front; the overflow follows in its
+        # own rank order, so it back-fills only when too few threads match.
+        if self.max_per_thread and self._thread_field_name:
+            merged = _cap_per_thread(
+                merged, self._thread_field_name, self.max_per_thread
+            )
+
         # --- Budget selection ---
         # max_items cap
         selected = merged[: self.max_items]
@@ -2488,7 +2569,12 @@ class ContextAssembler:
             "content": _compose_content,
         }.get(self.output_format, _compose_structured)
 
-        formatted = compose(selected_serialized)
+        emitted = selected_serialized
+        if self.time_order and self._time_field_name:
+            emitted = _time_ordered(
+                selected, selected_serialized, self._time_field_name
+            )
+        formatted = compose(emitted)
         if now is not None and self.output_format == "content":
             # The present, so relative times in memories ("yesterday", "last
             # Saturday") can be resolved by whoever reads the context. Only
