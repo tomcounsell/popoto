@@ -68,8 +68,9 @@ def _labels(artifact: dict) -> Dict[str, tuple]:
         j = q.get("judged")
         if not j or j.get("judge_status") != "ok" or j.get("adversarial"):
             continue
+        qt = q.get("question_type") or (q.get("metadata") or {}).get("question_type")
         out[q["item_id"]] = (
-            str(q.get("question_type") or "(unlabeled)"),
+            str(qt or "(unlabeled)"),
             j.get("judge_label") == "CORRECT",
         )
     return out

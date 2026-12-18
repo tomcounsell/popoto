@@ -248,6 +248,19 @@ def test_compare_counts_flips_and_pairs_only_common_scored():
     assert r["by_question_type"]["2"]["lost"] == 1
 
 
+def test_compare_reads_question_type_from_metadata():
+    a = {
+        "questions": [
+            {
+                "item_id": "1",
+                "metadata": {"question_type": "temporal-reasoning"},
+                "judged": {"judge_status": "ok", "judge_label": "CORRECT"},
+            }
+        ]
+    }
+    assert list(hill_climb.compare(a, a)["by_question_type"]) == ["temporal-reasoning"]
+
+
 def test_compare_identical_runs_have_zero_floor():
     a = _artifact({str(i): (1, i % 2 == 0, False) for i in range(10)})
     r = hill_climb.compare(a, a)
