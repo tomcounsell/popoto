@@ -253,6 +253,11 @@ class ChatExtractionProvider(AbstractExtractionProvider):
     the consolidation prompt with ``text`` (a numbered conversation, as
     :func:`consolidate_thread` renders it) and parses the JSON fact list.
 
+    Unlike the fail-open turn extractors, ``extract`` raises
+    :class:`ConsolidationError` on a reply with no readable fact list: an
+    empty list means "nothing worth keeping" to :func:`consolidate_thread`,
+    which would replace a thread's old facts with it.
+
     Args:
         complete: Callable taking the full prompt and returning the model's
             reply text.

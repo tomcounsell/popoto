@@ -1092,6 +1092,17 @@ class ExternalScenario(Scenario):
 
     def teardown(self) -> None:
         """Delete all Redis keys created during setup."""
+        if self._consolidation_provider is not None and self._model_class:
+            from .. import consolidation_axis
+
+            try:
+                consolidation_axis.drop_states(
+                    self._model_class,
+                    self._agent_id,
+                    [getattr(r, "thread", None) for r in self._saved_records],
+                )
+            except Exception as exc:  # noqa: BLE001 - teardown must not raise
+                logger.warning("consolidation state cleanup failed: %s", exc)
         for record in self._saved_records:
             try:
                 record.delete()

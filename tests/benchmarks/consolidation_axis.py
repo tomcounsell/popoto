@@ -25,6 +25,8 @@ from typing import Any, Callable, Dict, Optional
 from src.popoto.recipes.consolidation import (
     ChatExtractionProvider,
     ConsolidationResult,
+    ConsolidationState,
+    _state_id,
     consolidate_thread,
 )
 
@@ -152,3 +154,20 @@ def consolidate_item(
         for r in results:
             stats.add(r)
     return results
+
+
+def drop_states(model_class: Any, agent_id: Any, threads) -> int:
+    """Delete the per-thread :class:`ConsolidationState` records of one item.
+
+    The harness builds a fresh model class per item, so its states are never
+    read again; teardown removes them like the item's records.
+    """
+    dropped = 0
+    for t in dict.fromkeys(t for t in threads if t):
+        state = ConsolidationState.query.get(
+            state_id=_state_id(model_class, agent_id, t)
+        )
+        if state is not None:
+            state.delete()
+            dropped += 1
+    return dropped
