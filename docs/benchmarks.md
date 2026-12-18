@@ -821,14 +821,17 @@ front.
 | LongMemEval's official judge, step-5 answers | — | 73.8 | (judge, not a step) |
 
 Artifacts: `tests/benchmarks/results/external/hill_climb_2026_12/`, one file
-per row (`<dataset>_full_<step>_*.json`). They are slimmed with
+per step (`<dataset>_full_<step>_*.json`); the official-judge row is read from
+`judged.official` in the LongMemEval step-5 file. They are slimmed with
 `python -m tests.benchmarks.hill_climb slim`, which drops only the
 per-question memory texts and assembled context (tens of MB per run); every
 label, generated answer, retrieval metric, judge identity and measured cost
 is kept, and `python -m tests.benchmarks.hill_climb compare A B` reproduces
 each interval below from them.
 
-All rows: `gpt-4o-mini` answers and judges (Mem0 judge prompt), lexical
+All rows: `gpt-4o-mini` answers and judges (Mem0 judge prompt; the
+official-judge row is graded by `gpt-4o-2024-08-06` with LongMemEval's own
+templates), lexical
 retrieval, 20 selected turns, temperature 0, through OpenRouter with the
 provider pinned to OpenAI. Paired 95% intervals on each step's difference:
 
