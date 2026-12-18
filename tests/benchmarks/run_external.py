@@ -398,6 +398,14 @@ def run_item(
         scenario_result.retrieved_ids, scenario_result.relevant_ids
     )
     retrieval_ms = scenario_result.metadata.get("retrieval_ms", 0.0)
+    # Diagnostic for answers that need every piece of evidence (multi-session
+    # counting, multi-hop): the share of ground-truth units anywhere in the
+    # full retrieved budget, not just the top 10. Recorded per question only.
+    relevant = set(scenario_result.relevant_ids)
+    if relevant:
+        scenario_result.metadata["evidence_coverage"] = round(
+            len(relevant & set(scenario_result.retrieved_ids)) / len(relevant), 4
+        )
 
     return QuestionResult(
         item_id=item.item_id,
