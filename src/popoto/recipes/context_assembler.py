@@ -2150,13 +2150,17 @@ class ContextAssembler:
         filters: dict[str, Any],
         total_tokens: int,
         excluded_keys: set[str] | None,
+        allowed_tag_keys: set[str] | None = None,
+        record_gate: Callable[[Any], bool] | None = None,
     ) -> tuple[dict[str, list[tuple[Any, str]]], int]:
         """Neighbours per selected record key: ``{anchor_key: [(record, text)]}``.
 
         Threads are loaded once each. A neighbour already selected, already
         added for another anchor, or excluded (validity / ``exclude_keys``)
-        is skipped. With ``max_tokens`` a neighbour is admitted only if it
-        fits in what is left of the budget.
+        is skipped, and so is one outside the tag scope or denied by
+        ``record_gate`` (fail closed on error, as the main gate). With
+        ``max_tokens`` a neighbour is admitted only if it fits in what is left
+        of the budget.
         """
         thread_field = self._thread_field_name or ""
         order_field = self._order_field_name or ""
@@ -2181,6 +2185,16 @@ class ContextAssembler:
             for r, k in zip(ordered[lo:hi], keys[lo:hi]):
                 if k in seen or (excluded_keys and k in excluded_keys):
                     continue
+                if allowed_tag_keys is not None and k not in allowed_tag_keys:
+                    continue
+                if record_gate is not None:
+                    try:
+                        visible = record_gate(r)
+                    except Exception as e:
+                        logger.warning("record_gate denied a neighbour on error: %s", e)
+                        visible = False
+                    if not visible:
+                        continue
                 tokens, text = self._count_record_tokens(r)
                 if self.max_tokens is not None and (
                     total_tokens + tokens > self.max_tokens
@@ -2595,7 +2609,12 @@ class ContextAssembler:
             and selected
         ):
             neighbour_slices, total_tokens = self._expand_neighbours(
-                selected, filters, total_tokens, excluded_valid_keys
+                selected,
+                filters,
+                total_tokens,
+                excluded_valid_keys,
+                allowed_tag_keys,
+                record_gate,
             )
 
         # Identify proactive records in final selection

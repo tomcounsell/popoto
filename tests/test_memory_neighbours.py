@@ -127,3 +127,41 @@ def test_neighbours_zero_is_unchanged(agent):
 def test_neighbours_rejects_negative():
     with pytest.raises(ValueError):
         ContextAssembler(DefaultMemory, {"relevance": 1.0}, neighbours=-1)
+
+
+def test_record_gate_applies_to_neighbours(agent):
+    _chat(agent, "s1", [("Alex", "paint question"), ("Sam", "SECRET sunset")])
+    res = _asm(max_items=1, neighbours=1).assemble(
+        {"topic": "paint question"},
+        agent_id=agent,
+        record_gate=lambda r: "SECRET" not in r.content,
+    )
+    assert "SECRET" not in res.formatted
+    assert [r.content for r in res.records] == ["paint question"]
+
+
+def test_record_gate_error_denies_neighbour(agent):
+    _chat(agent, "s1", [("Alex", "paint question"), ("Sam", "boom reply")])
+
+    def gate(r):
+        if "boom" in r.content:
+            raise RuntimeError("gate failure")
+        return True
+
+    res = _asm(max_items=1, neighbours=1).assemble(
+        {"topic": "paint question"}, agent_id=agent, record_gate=gate
+    )
+    assert "boom" not in res.formatted
+
+
+def test_exclude_keys_apply_to_neighbours(agent):
+    _chat(agent, "s1", [("Alex", "paint question"), ("Sam", "hidden reply")])
+    hidden = [
+        m.db_key.redis_key
+        for m in DefaultMemory.query.filter(agent_id=agent)
+        if m.content == "hidden reply"
+    ]
+    res = _asm(max_items=1, neighbours=1).assemble(
+        {"topic": "paint question"}, agent_id=agent, exclude_keys=hidden
+    )
+    assert "hidden reply" not in res.formatted
