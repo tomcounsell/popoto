@@ -145,6 +145,14 @@ python -m tests.benchmarks.run_external \
 | `--error-threshold FLOAT` | 0.10 | Exit 1 if retrieval error rate exceeds this fraction |
 | `--judged` | off | Run the end-to-end judged-answer stage (retrieve → generate → LLM-judge). Requires `OPENAI_API_KEY`; skips gracefully without one. `lexical`/`hybrid` only. See [Judged-Answer Accuracy](#judged-answer-accuracy-tier-5). |
 | `--judge-error-threshold FLOAT` | 0.25 | With `--judged`, exit 1 if the judge-error (API failure) rate exceeds this fraction. Independent of `--error-threshold`. |
+| `--subset FILE` | none | Run only the question ids the file lists for this dataset (`tests/benchmarks/fixtures/hill_climb_subset.json`: 400 scored LoCoMo, 150 LongMemEval-S, stratified, seed 0). Overrides `--limit`/`--sample`. |
+| `--judge-workers N` | 1 | With `--judged`, overlap N generate+judge calls. Retrieval stays serial; scores do not change. |
+| `--memory-metadata ARM` | `speaker-time` | `speaker-time` stores each turn's speaker and session date and gives the answer model popoto's `"content"` rendering of them; `none` is the earlier bare-text arm. |
+| `--no-now` | off | Do not pass LongMemEval-S's question date as `assemble(now=...)`. LoCoMo never has one. |
+| `--answer-prompt NAME` | `reference` | `reference` (how to use dates, speakers, several memories) or `minimal` (the #458 prompt, byte for byte). The judge is the same for both. |
+| `--max-items N` | 20 | Records selected for the answer model (harness setting). |
+| `--neighbours N` | 0 | `ContextAssembler(neighbours=N)`: add N turns either side of each selected turn in its session. |
+| `--official-judge` | off | With `--judged` on `longmemeval-s`, also grade with LongMemEval's official per-type judge (`gpt-4o-2024-08-06`), reported in `judged.official` beside the headline. |
 | `--supersession ARM` | `none` | Supersession producer arm (#692). `none` is byte-identical to the committed baseline — no `ValidityField`, no protocol call. `content-identity` declares a `ValidityField` and routes every write through a label-blind `identity_of()` / `save_and_supersede()` pair. Non-`none` arms write `{slug}_{date}[_mode]_sup-{arm}[_nogate][_judged].{json,md}`, so they never overwrite a baseline artifact. See [Validity gating (V0)](#validity-gating-v0-three-arm-longmemeval-s-study). |
 | `--no-validity-gating` | off | With `--supersession content-identity`, disable read-time gating (`Defaults.VALIDITY_GATING_ENABLED = False`) so superseded records are still written and closed but never excluded from retrieval. No effect with `--supersession none`. |
 
@@ -764,6 +772,11 @@ failure.
 
 **API key + cost.** Generation and judging call the OpenAI API, so `--judged`
 needs `OPENAI_API_KEY` and the `[openai]` extra (`pip install -e ".[openai]"`).
+With `OPENROUTER_API_KEY` set the same pinned models are called through
+OpenRouter instead, with the provider pinned to OpenAI (fallbacks off, so a
+re-routed call can never change the deployment behind a score) and each call's
+reported cost summed into the artifact's `judge_usage` block; a call that
+reports no cost is counted in `cost_missing_calls`, never as zero.
 Without them the stage **skips gracefully** (prints a cost estimate and exits 0,
 the same posture as hybrid's model download). Each item costs ~2 `gpt-4o-mini`
 calls (~$0.0004/item under the harness's documented token assumptions); a full
