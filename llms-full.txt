@@ -1509,6 +1509,7 @@ A single fact extracted from turn text:
 | `entities` | `list[str]` | Proper nouns / named entities mentioned in the fact. Empty if none identified (or the provider doesn't extract entities). |
 | `importance` | `float \| None` | Provider's opinion on importance, `[0.0, 1.0]`. `None` means "no opinion; use the caller-supplied default importance". |
 | `confidence` | `float \| None` | Provider's opinion on certainty, `[0.0, 1.0]`. `None` means "no opinion; leave the model's `ConfidenceField` at its default initial value". |
+| `kind`, `occurred_at`, `source_indices` | `str \| None`, `str \| None`, `list[int]` | Set only by thread consolidation: the fact's kind, its date as the model wrote it, and the numbered input lines it came from. Empty everywhere else; see [Consolidation](consolidation.md). |
 
 ### `AbstractExtractionProvider`
 
@@ -1528,6 +1529,7 @@ Implementations turn raw text into `ExtractedFact` records. Provider implementat
 | `RawTurnExtractionProvider` | 1, verbatim | none | the harness path (`popoto.integrations`) |
 | `HeuristicExtractionProvider` | one per sentence | none | `SubconsciousMemory` |
 | `ClaudeExtractionProvider` | model's choice | `popoto[anthropic]`, API key | opt-in only |
+| `ChatExtractionProvider` (`popoto.recipes.consolidation`) | model's choice, per thread | any `prompt -> text` function | [Consolidation](consolidation.md) |
 
 The two defaults differ deliberately. `SubconsciousMemory` keeps the
 heuristic for backward compatibility -- changing it would silently alter the
@@ -1792,6 +1794,142 @@ and, for the auditable path,
 - [ConfidenceField](confidence-field.md) -- update formula and blending behavior
 - [CoOccurrenceField](co-occurrence-field.md) -- association graph seeded from co-mentioned entities
 - [Harness Integration](harness-integration.md) -- where `RawTurnExtractionProvider` is the default write path
+
+---
+
+## Consolidation
+
+# Consolidation: facts from a finished conversation
+
+A memory stored turn by turn is found by the words of a question, and the
+turn that answers often does not share them: "What did Sam paint?" matches
+"What did you paint last weekend?", while the answer is the reply, "A sunset
+over the lake. I finished it yesterday." Consolidation reads one finished
+thread (a session, a conversation, a document) and writes down the short,
+self-contained facts in it as records of their own, beside the raw turns:
+
+```
+turn  [2023-05-08 Mon] Sam: A sunset over the lake. I finished it yesterday.
+fact  Sam painted a sunset over the lake; Sam finished it on 2023-05-07.
+      (derived_from: the question turn and the reply turn)
+```
+
+Each fact names who it is about, carries an absolute date (relative dates like
+"yesterday" are resolved against the turn's own date), and keeps the keys of
+the turns it came from. The turns are never changed.
+
+`ContextAssembler` uses facts as better things to match on: when a fact is
+selected, the turns it came from take its place in the context. On the memory
+benchmarks this lifted judged accuracy on LoCoMo and did not hurt
+LongMemEval-S; showing the fact text itself instead did worse on LoCoMo
+([Benchmarks](../benchmarks.md)).
+
+## Using it
+
+Consolidation is an explicit call. Nothing runs in `save()` and there is no
+background job; call it when a thread is finished, with a model of your
+choice:
+
+```python
+from popoto.recipes import DefaultMemory
+from popoto.recipes.consolidation import ChatExtractionProvider, consolidate_thread
+
+def complete(prompt: str) -> str:
+    # Any chat model: OpenAI, Anthropic, OpenRouter, a local model.
+    return client.chat.completions.create(
+        model="...", messages=[{"role": "user", "content": prompt}], temperature=0
+    ).choices[0].message.content
+
+result = consolidate_thread(
+    DefaultMemory, "agent-1", "session-42", ChatExtractionProvider(complete)
+)
+result.status          # "consolidated", "unchanged", "empty" or "failed"
+result.facts_written
+```
+
+`ChatExtractionProvider` takes any `prompt -> text` function, so it adds no
+dependency. It fills a fixed consolidation prompt
+(`popoto.recipes.consolidation.CONSOLIDATION_PROMPT`) with the numbered thread
+and reads the model's JSON fact list; it also accepts the facts one per line or
+comma-separated, which smaller models often return instead of a list. Unlike
+the turn extractors, which return an empty list when they fail, it raises on a
+reply with no readable fact list: to `consolidate_thread` an empty list means
+"nothing worth keeping" and would replace the thread's old facts with nothing,
+so a failure has to look like one. Any
+`AbstractExtractionProvider` whose facts set `source_indices` works in its
+place.
+
+The turns are read with `DefaultMemory`'s declarations: `thread` groups them,
+`occurred_at` orders them (ties break by record key; turns without
+`occurred_at` are kept, after the dated ones), and `speaker` and `occurred_at`
+are shown to the model the same way `ContextAssembler` shows them to yours.
+Save conversational memories with `thread`, `speaker` and `occurred_at` set.
+
+## What a fact record holds
+
+| Field | Value |
+|---|---|
+| `content` | the fact |
+| `memory_kind` | `"fact"` (turns are `"turn"`, the default) |
+| `derived_from` | keys of the turns it came from; a fact the model gave no valid source for is not written |
+| `agent_id` | the thread's agent; facts never cross agents |
+| `speaker` | set when every source turn has the same speaker |
+| `occurred_at` | the fact's own date when the model gave one, else its latest source turn's |
+| `thread` | **unset**: a fact is not a message in the conversation, so `neighbours` never treats it as one |
+
+Another model can be consolidated by declaring the same class attributes
+`DefaultMemory` declares: `_memory_thread_field`, `_memory_order_field`,
+`_memory_kind_field`, `_memory_sources_field` (required) and
+`_memory_speaker_field`, `_memory_time_field` (optional), plus an `agent_id`
+field. A model missing a required declaration raises `ValueError`; nothing is
+guessed from field names.
+
+## Re-running
+
+`ConsolidationState` keeps, per (model, agent, thread), a hash of the rendered
+turns and the provider's prompt version, and the keys of the facts written.
+
+- An unchanged thread makes no model call and writes nothing, so calling
+  `consolidate_thread` again is cheap.
+- A changed thread (a turn added or edited, or a new prompt) replaces exactly
+  the facts the state lists; one already deleted (by eviction, say) is skipped.
+- A provider error, or a reply with no readable fact list, writes nothing and
+  leaves the turns, the old facts and the state as they were
+  (`status == "failed"`, `result.error` says why).
+
+## Reading facts back
+
+`ContextAssembler` finds facts through `_memory_kind_field`. Facts rank like
+any other record, and a selected fact gives its place to the turns it came
+from: its `derived_from` keys, taken in order, from the same partition, not
+already selected, not excluded, inside the `tags` scope and passing
+`record_gate`, with the selection still capped at `max_items` (and
+`max_tokens`). `neighbours` then applies to those turns as to any other. So the
+context holds only original turns, in the same rendering as before; a fact
+whose source turns are all gone adds nothing. A model that declares no kind
+field is unaffected.
+
+Why the turns and not the fact: a fact is a summary, and a question often needs
+a detail the summary dropped, while the original turns, with `neighbours`,
+carry the detail and the conversation around it. Measured on LoCoMo's
+development sample, showing the fact text in place of turns lost 2.5 points;
+putting its turns in gained 2.8.
+
+## Eviction
+
+Facts are records like any other and count toward a model's per-agent cap.
+`DefaultMemory` keeps 1000 records per agent and evicts the stalest past that,
+so consolidating an agent near its cap evicts raw turns to make room. That is
+deliberate: exempting facts would let consolidation grow an agent past its
+cap. If you consolidate, raise the cap by the facts you expect (about one fact
+per one to three turns in conversational data), with
+`POPOTO_DEFAULT_MEMORY_MAX_RECORDS` or `_max_records_per_agent`.
+
+## Cost
+
+One model call per thread, over the thread's text. A thread of 20 turns is a
+few thousand tokens in and a few hundred to a thousand out; on a small model
+that is a fraction of a cent. Calls happen only in `consolidate_thread`.
 
 ---
 
@@ -9151,6 +9289,10 @@ Each `assemble()` reads every record of each thread a selected record belongs to
 
 On LoCoMo, `neighbours=1` lifted judged accuracy more than handing the model the same number of extra top-ranked turns did; see [Benchmarks](../benchmarks.md).
 
+#### Consolidated facts
+
+A model that declares `_memory_kind_field` and `_memory_sources_field` (`DefaultMemory` does) can hold facts written by [consolidation](consolidation.md) beside its turns. Facts rank like any other record; when one is selected, the turns it came from take its place (same partition, not already selected, inside the tag scope and `record_gate`, within `max_items` and `max_tokens`), and `neighbours` applies to them as usual. The context holds only original turns, rendered as before. A model that declares neither is unaffected.
+
 #### Answering from the assembled context
 
 How the model is told to use the memories matters as much as which memories it gets. In popoto's judged benchmark runs the most common wrong answer was a refusal ("I don't have that information") with the evidence sitting in the context, because the answer had to be put together from more than one memory or a relative date had to be resolved. This is the prompt the benchmark harness uses, and a reasonable starting point for your own; `{context}` is `result.formatted` from a `"content"` assembly:
@@ -13512,6 +13654,10 @@ python -m tests.benchmarks.run_external \
 | `--answer-prompt NAME` | `reference` | `reference` (how to use dates, speakers, several memories) or `minimal` (the #458 prompt, byte for byte). The judge is the same for both. |
 | `--max-items N` | 20 | Records selected for the answer model (harness setting). |
 | `--neighbours N` | 0 | `ContextAssembler(neighbours=N)`: add N turns either side of each selected turn in its session. |
+| `--models PAIR` | `gpt-4o-mini` | Answer + judge model pair for `--judged`: `gpt-4o-mini` (both, provider pinned to OpenAI) or `muse-ember-1.1` (both, provider pinned to Meta, reasoning effort `minimal`). Recorded in the artifact's `judge` block. |
+| `--consolidate` | off | After ingest, consolidate each session into fact records with `popoto.recipes.consolidation`, using the pair's answer model. Needs `--judged`. |
+| `--consolidation-cache FILE` | none | JSONL cache of consolidation replies, keyed by model and prompt, reused across runs (harness only). |
+| `--consolidation-workers N` | 8 | Sessions consolidated in parallel per item (speed only). |
 | `--official-judge` | off | With `--judged` on `longmemeval-s`, also grade with LongMemEval's official per-type judge (`gpt-4o-2024-08-06`), reported in `judged.official` beside the headline. |
 | `--supersession ARM` | `none` | Supersession producer arm (#692). `none` is byte-identical to the committed baseline — no `ValidityField`, no protocol call. `content-identity` declares a `ValidityField` and routes every write through a label-blind `identity_of()` / `save_and_supersede()` pair. Non-`none` arms write `{slug}_{date}[_mode]_sup-{arm}[_nogate][_judged].{json,md}`, so they never overwrite a baseline artifact. See [Validity gating (V0)](#validity-gating-v0-three-arm-longmemeval-s-study). |
 | `--no-validity-gating` | off | With `--supersession content-identity`, disable read-time gating (`Defaults.VALIDITY_GATING_ENABLED = False`) so superseded records are still written and closed but never excluded from retrieval. No effect with `--supersession none`. |
@@ -14225,8 +14371,8 @@ Tried and not kept (development subset,
 `tests/benchmarks/fixtures/hill_climb_subset.json`): a per-session cap on
 selected turns (LongMemEval -4.0), oldest-first rendering (LoCoMo -2.0), and
 preferring memories dated inside a time the question names (LongMemEval flat,
-temporal -7.5). Cross-session consolidation was not attempted; see
-`docs/plans/memory_hill_climb_2026_12.md`.
+temporal -7.5). Cross-session consolidation was not attempted in round 1; it is
+round 2 below.
 
 ```bash
 export OPENROUTER_API_KEY=...   # or OPENAI_API_KEY
@@ -14235,6 +14381,58 @@ POPOTO_BENCH_DB=15 REDIS_URL=redis://localhost:6379/15 \
   --judge-workers 8 --neighbours 1
 # step 0: --memory-metadata none --answer-prompt minimal
 # step 1: --answer-prompt minimal;  step 2: no extra flags
+```
+
+#### Round 2: consolidation, on a cheaper model pair (December 2026)
+
+Round 2 switched answer model and judge to Meta's `muse-ember-1.1` (OpenRouter,
+provider pinned to Meta, reasoning effort `minimal`; `--models muse-ember-1.1`),
+about a quarter of gpt-4o-mini's cost per call, and fixed it for every step.
+Everything else is round 1's final setup (lexical, 20 turns, `neighbours=1`,
+reference prompt, Mem0 judge prompt).
+
+| Step (full datasets) | LoCoMo (1,540) | LongMemEval-S (500) | Gain from |
+|---|---:|---:|---|
+| Round 1 final, gpt-4o-mini answers + judge | 78.6 | 75.0 | — |
+| Same answers, re-judged by muse-ember-1.1 | 74.3 | 73.8 | (judge, not a step) |
+| Round 1 final, muse-ember-1.1 answers + judge | 79.7 | 83.8 | (model, not a step) |
+| 1. + consolidation (`consolidate_thread`; a matched fact brings in its turns) | **81.8** | **84.8** | popoto |
+
+Read the two rounds together through the middle rows: as a judge,
+muse-ember-1.1 agrees with gpt-4o-mini on 93.6% (LoCoMo) and 94.8%
+(LongMemEval-S) of labels and is stricter (it marks 4.4 and 1.2 points fewer
+CORRECT on the same answers, mostly partial lists); as an answer model it is
+better, by 5.4 on LoCoMo and 10.0 on LongMemEval-S under the same judge. A
+round-2 number is therefore not comparable to a round-1 number directly; the
+step rows are.
+
+Consolidation, paired 95% intervals against the round-2 baseline: LoCoMo +2.0
+[+0.4, +3.6], LongMemEval-S +1.0 [-1.2, +3.2] (multi-session +4.5). Two
+identical development-subset runs disagree on 4.3% (LoCoMo) and 2.0%
+(LongMemEval-S) of labels and differ by 0.7 and 2.0 points. The facts are
+written once per session by the same model (`ChatExtractionProvider` over the
+answer model); the harness caches its replies on disk so every run reads one
+extraction. Showing the fact text in the context instead of its turns lost
+2.5 on the LoCoMo subset, so the assembler substitutes the turns.
+
+Tried and not kept in round 2 (development subset): the days between each
+memory and the question date rendered beside it (LongMemEval +0.7, temporal
+flat); 40 selected turns instead of 20 on top of consolidation (LoCoMo +1.8,
+LongMemEval 0.0, twice the context; harness setting, not adopted).
+
+Spend for round 2: $15.37 summed from per-call cost (0 calls without a
+reported cost), about $12.2 of it the one-time consolidation of
+LongMemEval-S's 23,443 distinct sessions (development subset, then the rest). Artifacts:
+`tests/benchmarks/results/external/hill_climb_2026_12_round2/`, including the
+re-judged round-1 labels (`rejudge_*`, from
+`python -m tests.benchmarks.hill_climb rejudge`).
+
+```bash
+POPOTO_BENCH_DB=15 REDIS_URL=redis://localhost:6379/15 \
+  python -m tests.benchmarks.run_external --dataset longmemeval-s --judged \
+  --judge-workers 8 --neighbours 1 --models muse-ember-1.1 \
+  --consolidate --consolidation-cache consolidation_cache.jsonl
+# baseline: drop --consolidate and --consolidation-cache
 ```
 
 #### Earlier result: judged accuracy 0.36 on a two-dialogue subset

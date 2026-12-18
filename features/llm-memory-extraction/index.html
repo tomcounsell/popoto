@@ -18,7 +18,7 @@
         <link rel="prev" href="../../guides/query-blind-retrieval/">
       
       
-        <link rel="next" href="../harness-integration/">
+        <link rel="next" href="../consolidation/">
       
       
         
@@ -921,6 +921,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../consolidation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Consolidation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -3623,6 +3651,11 @@
 <td><code>float \| None</code></td>
 <td>Provider's opinion on certainty, <code>[0.0, 1.0]</code>. <code>None</code> means "no opinion; leave the model's <code>ConfidenceField</code> at its default initial value".</td>
 </tr>
+<tr>
+<td><code>kind</code>, <code>occurred_at</code>, <code>source_indices</code></td>
+<td><code>str \| None</code>, <code>str \| None</code>, <code>list[int]</code></td>
+<td>Set only by thread consolidation: the fact's kind, its date as the model wrote it, and the numbered input lines it came from. Empty everywhere else; see <a href="../consolidation/">Consolidation</a>.</td>
+</tr>
 </tbody>
 </table>
 <h3 id="abstractextractionprovider"><code>AbstractExtractionProvider</code><a class="headerlink" href="#abstractextractionprovider" title="Permanent link">&para;</a></h3>
@@ -3660,6 +3693,12 @@
 <td>model's choice</td>
 <td><code>popoto[anthropic]</code>, API key</td>
 <td>opt-in only</td>
+</tr>
+<tr>
+<td><code>ChatExtractionProvider</code> (<code>popoto.recipes.consolidation</code>)</td>
+<td>model's choice, per thread</td>
+<td>any <code>prompt -&gt; text</code> function</td>
+<td><a href="../consolidation/">Consolidation</a></td>
 </tr>
 </tbody>
 </table>
