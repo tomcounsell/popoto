@@ -15,15 +15,13 @@ Popoto ships with three benchmark harnesses:
 ## How to check any number on this page
 
 Every figure published here comes from a JSON artifact committed in this
-repository, with one exception named below, and the practices below exist so
-you can audit one rather than trust it.
+repository, and the practices below exist so you can audit one rather than
+trust it.
 
 - **The artifact is the source.** Result pages under
   [Benchmarks results](benchmarks/results/index.md) are generated at build time
   from `tests/benchmarks/results/`. There are no hand-typed result tables to
-  drift from the run that produced them, except the
-  [December 2026 full-dataset judged table](#judged-accuracy-on-the-full-datasets-december-2026),
-  whose artifacts were not committed; it gives the commands that reproduce it.
+  drift from the run that produced them.
 - **The judge is pinned and hashed.** Judged runs record the judge model, the
   generator model, the temperature, and the SHA-256 of both the judge and
   generation prompts. A silent prompt or model swap is a test failure, not a
@@ -816,49 +814,64 @@ front.
 
 | Step | LoCoMo (1,540 scored) | LongMemEval-S (500) | Gain from |
 |---|---:|---:|---|
-| Bare turn text, minimal answer prompt | 45.5 | 55.2 | — |
-| + speaker and date on each memory, + reference answer prompt | 67.9 | 72.2 | popoto rendering + harness (see below) |
-| + `neighbours=1` | **78.6** | **75.0** | popoto |
-| LongMemEval's official judge, same answers | — | 73.8 | (judge, not a step) |
+| 0. Bare turn text, minimal answer prompt | 45.5 | 55.2 | — |
+| 1. + speaker and date on each memory | 56.6 | 62.4 | popoto rendering + harness ingest |
+| 2. + reference answer prompt | 67.9 | 72.2 | harness (prompt) |
+| 5. + `neighbours=1` | **78.6** | **75.0** | popoto |
+| LongMemEval's official judge, step-5 answers | — | 73.8 | (judge, not a step) |
+
+Artifacts: `tests/benchmarks/results/external/hill_climb_2026_12/`, one file
+per row (`<dataset>_full_<step>_*.json`). They are slimmed with
+`python -m tests.benchmarks.hill_climb slim`, which drops only the
+per-question memory texts and assembled context (tens of MB per run); every
+label, generated answer, retrieval metric, judge identity and measured cost
+is kept, and `python -m tests.benchmarks.hill_climb compare A B` reproduces
+each interval below from them.
 
 All rows: `gpt-4o-mini` answers and judges (Mem0 judge prompt), lexical
 retrieval, 20 selected turns, temperature 0, through OpenRouter with the
 provider pinned to OpenAI. Paired 95% intervals on each step's difference:
-speaker/date + prompt +22.5 [20.2, 24.8] LoCoMo, +17.0 [13.2, 20.8]
-LongMemEval; neighbours +10.7 [8.7, 12.7] LoCoMo, +2.8 [0.0, 5.6] LongMemEval.
-Two identical runs disagree on 2.0% (LoCoMo) and 1.3% (LongMemEval) of labels.
-Artifacts are not committed (an exception to
-[How to check any number on this page](#how-to-check-any-number-on-this-page));
-the commands are below. Measured model spend for the whole climb, development
-subset runs included: $6.02 summed from OpenRouter's per-call cost (0 calls
-without a reported cost), against a $6.09 move on the key over the same period.
 
-How the gain splits, from the fixed development subset
-(`tests/benchmarks/fixtures/hill_climb_subset.json`, same models):
+| Step | LoCoMo | LongMemEval-S |
+|---|---|---|
+| 1 speaker + date | +11.2 [9.2, 13.2] | +7.2 [4.3, 10.1] |
+| 2 reference prompt | +11.3 [9.6, 13.0] | +9.8 [6.4, 13.2] |
+| 5 neighbours | +10.7 [8.7, 12.7] | +2.8 [0.0, 5.6] |
+
+Two identical runs disagree on 2.0% (LoCoMo) and 1.3% (LongMemEval) of labels
+(development subset). Measured model spend for the whole climb, development
+runs included: $6.87 summed from OpenRouter's per-call cost (0 calls without a
+reported cost), against a $6.95 move on the key over the same period.
+
+What each gain is:
 
 - **Speaker and date** (`DefaultMemory.speaker` / `occurred_at`, rendered by
-  the `"content"` format): LoCoMo +11.0, LongMemEval +9.3. On LongMemEval about
-  half of that (+4.7) is the harness passing the question's date as
-  `assemble(now=...)`; the rest is the memories carrying their own dates and
-  speakers. The harness supplies data the datasets always had and the earlier
-  arm dropped, so this is popoto's rendering plus harness ingest, not popoto
-  alone. Temporal questions move most (LoCoMo 20 → 69 on the full set).
-- **Reference answer prompt**: LoCoMo +12.2, LongMemEval +12.7. Harness only;
-  the same prompt is in [ContextAssembler](features/context-assembler.md#answering-from-the-assembled-context).
+  the `"content"` format). The harness now stores data the datasets always
+  had and the earlier arm dropped, and on LongMemEval passes the question's
+  date as `assemble(now=...)`; on the development subset that date alone was
+  worth +4.7 of LongMemEval's gain. So this is popoto's rendering plus harness
+  ingest, not popoto alone. Temporal questions move most (LoCoMo 20 → 50,
+  LongMemEval 29 → 48).
+- **Reference answer prompt**: harness only; the same prompt is in
+  [ContextAssembler](features/context-assembler.md#answering-from-the-assembled-context).
 - **Neighbours**: at the same context size, plain top-50 retrieval scored 70.0
-  on the LoCoMo subset against 79.2 for top-20 plus neighbours, so most of the
-  gain is the adjacent turns, not the larger budget.
+  on the LoCoMo development subset against 79.2 for top-20 plus neighbours,
+  so most of the gain is the adjacent turns, not the larger budget.
 
-Tried and not kept (subset): a per-session cap on selected turns (LongMemEval
--4.0), oldest-first rendering (LoCoMo -2.0), and preferring memories dated
-inside a time the question names (LongMemEval flat, temporal -7.5).
+Tried and not kept (development subset,
+`tests/benchmarks/fixtures/hill_climb_subset.json`): a per-session cap on
+selected turns (LongMemEval -4.0), oldest-first rendering (LoCoMo -2.0), and
+preferring memories dated inside a time the question names (LongMemEval flat,
+temporal -7.5). Cross-session consolidation was not attempted; see
+`docs/plans/memory_hill_climb_2026_12.md`.
 
 ```bash
 export OPENROUTER_API_KEY=...   # or OPENAI_API_KEY
 POPOTO_BENCH_DB=15 REDIS_URL=redis://localhost:6379/15 \
   python -m tests.benchmarks.run_external --dataset locomo --judged \
   --judge-workers 8 --neighbours 1
-# baseline arm: --memory-metadata none --answer-prompt minimal
+# step 0: --memory-metadata none --answer-prompt minimal
+# step 1: --answer-prompt minimal;  step 2: no extra flags
 ```
 
 #### Earlier result: judged accuracy 0.36 on a two-dialogue subset

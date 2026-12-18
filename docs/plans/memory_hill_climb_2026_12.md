@@ -291,7 +291,7 @@ Artifacts (slimmed: memory texts dropped, every label and answer kept) in
 | Step | LoCoMo | LME-S | Landed |
 |---|---:|---:|---|
 | 0 baseline | 45.5 | 55.2 | harness only |
-| 1 speaker + event time (popoto rendering + harness ingest) | see benchmarks.md | see benchmarks.md | yes |
+| 1 speaker + event time (popoto rendering + harness ingest) | 56.6 | 62.4 | yes |
 | 2 reference answer prompt (harness) | 67.9 | 72.2 | yes |
 | 3 official LME judge (alongside) | — | 73.8 on the final answers | yes |
 | 4 time-aware retrieval (query time window; oldest-first rendering) | flat / -2.0 subset | flat, temporal -7.5 subset | no, removed |
@@ -299,7 +299,7 @@ Artifacts (slimmed: memory texts dropped, every label and answer kept) in
 | 5 per-session cap | — | -4.0 subset | no, removed |
 
 **Step 6, cross-session consolidation: cut, not attempted.** Reason: time. The
-budget was not the constraint ($6.02 of the $20 cap). The fully measured steps
+budget was not the constraint ($6.87 of the $20 cap). The fully measured steps
 took the task's time; consolidation is an extraction pipeline plus ingest-time
 LLM calls over 57M LongMemEval haystack tokens, and could not be shaped,
 built and measured in what was left. Evidence for the next bet, from the
