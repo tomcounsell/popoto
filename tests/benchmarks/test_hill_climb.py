@@ -596,17 +596,6 @@ def test_assembler_options_reach_the_assembler():
     assert len(full.metadata["retrieved_contents"]) > 1
     res = ExternalScenario(item, assembler_options={"max_items": 1}).execute()
     assert len(res.metadata["retrieved_contents"]) == 1
-    sc = ExternalScenario(
-        _locomo_item(), assembler_options={"max_per_thread": 1, "time_order": True}
-    )
-    res = sc.execute()
-    assert sc._assembler.max_per_thread == 1 and sc._assembler.time_order is True
-    dates = [
-        line[3:13]
-        for line in res.metadata["retrieved_context"].split("\n")
-        if line.startswith("- [")
-    ]
-    assert dates == sorted(dates)
 
 
 def test_neighbours_option_adds_session_turns():

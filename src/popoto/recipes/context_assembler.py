@@ -1346,21 +1346,6 @@ def _in_window_first(
     return inside + rest
 
 
-def _cap_per_thread(records: list[Any], thread_field: str, cap: int) -> list[Any]:
-    """Stable partition: records within ``cap`` per thread first, overflow after."""
-    counts: dict[Any, int] = {}
-    head: list[Any] = []
-    tail: list[Any] = []
-    for r in records:
-        t = getattr(r, thread_field, None)
-        if t is None or t == "":
-            head.append(r)
-            continue
-        counts[t] = counts.get(t, 0) + 1
-        (head if counts[t] <= cap else tail).append(r)
-    return head + tail
-
-
 def _time_sort_key(val: Any) -> float | None:
     """Comparable epoch for a time value, or ``None`` if it has no usable time."""
     if val is None or isinstance(val, bool):
@@ -1378,21 +1363,6 @@ def _time_sort_key(val: Any) -> float | None:
             ).timestamp()
         )
     return None
-
-
-def _time_ordered(
-    records: list[Any], serialized: list[str], time_field: str
-) -> list[str]:
-    """``serialized`` reordered oldest first, when every record has a time.
-
-    Ties keep rank order. Any record without a usable time leaves the order
-    unchanged: a partial sort would scatter untimed memories arbitrarily.
-    """
-    keys = [_time_sort_key(getattr(r, time_field, None)) for r in records]
-    if not keys or any(k is None for k in keys):
-        return serialized
-    order = sorted(range(len(serialized)), key=lambda i: (keys[i], i))
-    return [serialized[i] for i in order]
 
 
 def _format_memory_time(val: Any) -> str:
@@ -1652,19 +1622,7 @@ class ContextAssembler:
         thread_field: Field naming the conversation, session or document a
             memory came from. Default ``None`` — taken from the model class's
             ``_memory_thread_field`` (``DefaultMemory`` declares
-            ``"thread"``). Used by ``max_per_thread``.
-        max_per_thread: Optional cap on how many selected records may share
-            one ``thread_field`` value. Records over the cap move behind the
-            others in rank order, so they still back-fill when too few
-            threads match; records with no thread value are never capped.
-            Spreads the context across conversations, so a question whose
-            answer is scattered over several is not crowded out by one
-            long, keyword-rich thread. Default ``None`` (no cap).
-        time_order: When True and every selected record holds a
-            ``time_field`` value, the ``formatted`` output lists them oldest
-            first; ``AssemblyResult.records`` stays in rank order. Lets the
-            reader follow a sequence of events and work out what came first.
-            Default False.
+            ``"thread"``). Used by ``neighbours``.
         neighbours: For each selected record, also include up to this many
             records either side of it in its thread (same partition, same
             ``thread_field`` value), ordered by ``order_field``. A reply
@@ -1748,8 +1706,6 @@ class ContextAssembler:
         speaker_field: str | None = None,
         time_field: str | None = None,
         thread_field: str | None = None,
-        max_per_thread: int | None = None,
-        time_order: bool = False,
         neighbours: int = 0,
         order_field: str | None = None,
     ):
@@ -1869,10 +1825,6 @@ class ContextAssembler:
         self._thread_field_name = self._resolve_memory_field(
             model_class, thread_field, "_memory_thread_field", "thread_field"
         )
-        if max_per_thread is not None and int(max_per_thread) < 1:
-            raise ValueError("max_per_thread must be a positive int or None")
-        self.max_per_thread = int(max_per_thread) if max_per_thread else None
-        self.time_order = bool(time_order)
         self._order_field_name = self._resolve_memory_field(
             model_class, order_field, "_memory_order_field", "order_field"
         )
@@ -2649,15 +2601,6 @@ class ContextAssembler:
         if time_window is not None and self._time_field_name:
             merged = _in_window_first(merged, self._time_field_name, time_window)
 
-        # --- Thread diversity (opt-in) ---
-        # Stable partition of the ranked candidates: those within each
-        # thread's cap keep their order up front; the overflow follows in its
-        # own rank order, so it back-fills only when too few threads match.
-        if self.max_per_thread and self._thread_field_name:
-            merged = _cap_per_thread(
-                merged, self._thread_field_name, self.max_per_thread
-            )
-
         # --- Budget selection ---
         # max_items cap
         selected = merged[: self.max_items]
@@ -2752,10 +2695,6 @@ class ContextAssembler:
         }.get(self.output_format, _compose_structured)
 
         emitted = selected_serialized
-        if self.time_order and self._time_field_name:
-            emitted = _time_ordered(
-                selected, selected_serialized, self._time_field_name
-            )
         if neighbour_slices:
             emitted = self._with_neighbours(
                 selected, selected_serialized, neighbour_slices

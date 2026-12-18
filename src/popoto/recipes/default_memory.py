@@ -56,10 +56,9 @@ Field choices and why:
     answered. Store aware UTC datetimes.
 ``thread`` (IndexedField, optional)
     The conversation, session or document a memory came from. Unset by
-    default; ``ContextAssembler(max_per_thread=N)`` uses it to keep one
-    thread from filling the whole context, and ``neighbours=N`` to add the
-    messages around a match (ordered by ``occurred_at``). Indexed so a
-    thread can be read back without a scan.
+    default; ``ContextAssembler(neighbours=N)`` uses it to add the messages
+    around a match (ordered by ``occurred_at``). Indexed so a thread can be
+    read back without a scan.
 
 ``NeverRecordMixin``
     The never-record firewall (#561). Included where ``WriteFilterMixin``
@@ -183,7 +182,7 @@ class DefaultMemory(NeverRecordMixin, AccessTrackerMixin, Model):
 
     #: Fields ``ContextAssembler`` renders before the text in its
     #: ``"content"`` output (``- [2023-05-08 Mon] Alex: text``), and the
-    #: thread its ``max_per_thread`` cap reads. Declared here rather than
+    #: thread and order its ``neighbours`` option reads. Declared here rather than
     #: inferred from field names, so other models that happen to have a
     #: ``speaker`` or ``thread`` field behave exactly as before.
     _memory_speaker_field = "speaker"

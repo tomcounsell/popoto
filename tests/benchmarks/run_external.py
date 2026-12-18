@@ -1312,15 +1312,6 @@ def main():
         ),
     )
     parser.add_argument(
-        "--max-per-thread",
-        type=int,
-        default=None,
-        help=(
-            "ContextAssembler max_per_thread: cap selected turns per session "
-            "(plan memory_hill_climb_2026_12, step 5). Default: no cap."
-        ),
-    )
-    parser.add_argument(
         "--max-items",
         type=int,
         default=None,
@@ -1338,14 +1329,6 @@ def main():
             "ContextAssembler neighbours: add up to N turns either side of "
             "each selected turn in its session (plan memory_hill_climb_2026_12, "
             "step 5). Default 0."
-        ),
-    )
-    parser.add_argument(
-        "--time-order",
-        action="store_true",
-        help=(
-            "ContextAssembler time_order: list the context oldest first "
-            "(plan memory_hill_climb_2026_12, step 4)."
         ),
     )
     parser.add_argument(
@@ -1668,10 +1651,6 @@ def _run_benchmark(args, bench_db):
 
     answer_template = judge_mod.ANSWER_PROMPTS[args.answer_prompt]
     assembler_options = {}
-    if args.max_per_thread:
-        assembler_options["max_per_thread"] = args.max_per_thread
-    if args.time_order:
-        assembler_options["time_order"] = True
     if args.max_items:
         assembler_options["max_items"] = args.max_items
     if args.neighbours:
