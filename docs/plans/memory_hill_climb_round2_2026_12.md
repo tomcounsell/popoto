@@ -100,25 +100,66 @@ data is fine here: the inputs are public benchmark data and an open-source repo.
   (fact, preference, event, plan). Facts keep their source turn keys, speaker and
   date, so an agent can count, list and compare across sessions from the facts and
   still read the original turns.
+- **How the recipe finds its fields (any model, not only `DefaultMemory`).** Round
+  1's pattern: class-level declarations. Two new ones, `_memory_kind_field` and
+  `_memory_sources_field`, beside the existing speaker / time / thread / order
+  declarations. `DefaultMemory` declares `"memory_kind"` (StringField, default
+  `"turn"`) and `"derived_from"` (ListField of keys, default empty), additive like
+  round 1's fields; old records load as `"turn"` with no sources. The benchmark's
+  model classes (`external_base.py:_memory_meta_fields`) declare the same two
+  fields the same way, so what is measured is the code path a user gets.
+  `consolidate_thread` on a model that declares neither raises `ValueError`
+  naming the missing declarations; nothing is guessed from field names.
 - **Shape.** New recipe module `src/popoto/recipes/consolidation.py`:
   `consolidate_thread(model_class, agent_id, thread, provider)` reads the thread's
-  turns in order (the existing thread / order / speaker / time declarations),
-  formats them with the existing content formatter, asks an
-  `AbstractExtractionProvider` for facts, and saves them as records of the same
-  model with `memory_kind="fact"` and `derived_from` (source keys). Raw turns are
-  never changed. Idempotent: a thread whose content hash matches its last
-  consolidation is skipped; a changed thread replaces its old facts.
-  `DefaultMemory` gains `memory_kind` (default `"turn"`) and `derived_from`
-  (default empty), additive like round 1's fields; old records load unchanged.
-- **Provider.** Reuse the extraction interface: a generic
-  `ChatExtractionProvider(complete=callable)` that takes any `prompt -> text`
-  function (so OpenRouter, OpenAI, Claude or a local model all work, no new
-  dependency), with one fixed consolidation prompt in popoto. The harness passes
-  the step-0 answer model.
-- **Retrieval, measured three ways on the subset:** (a) facts retrieved and shown
-  with the turns, rendered `[date] (fact) …`; (b) facts used only as extra
-  retrieval keys that pull in their source turns (the LongMemEval paper's
-  fact-augmented keys); (c) both. The best arm goes to full-data confirmation.
+  turns (records whose kind is `"turn"`) in thread order, renders them as a
+  numbered list (`[3] [2023-05-08] Alex: text`, the existing content formatter
+  plus an index), passes that text to the provider, and saves each returned fact
+  as a record of the same model with kind `"fact"`, `derived_from` = the keys of
+  its source turns, the speaker of its sources (when single), and `occurred_at` =
+  the fact's own date if given, else its latest source turn's date. Raw turns are
+  never changed.
+- **Facts are outside thread order.** A fact is saved with **no thread value and
+  no order value**, so neighbour expansion (`_thread_records` queries by thread)
+  never loads one as a neighbour and never uses one as an anchor, and turn
+  rendering with `neighbours=1` is unchanged by facts being present (tested
+  byte-identical). Which thread a fact came from is kept in the state record
+  below, not on the fact.
+- **Consolidation state lives in a sidecar model the recipe owns:**
+  `ConsolidationState` (key: model class name + agent + thread) holding the
+  content hash of the turns last consolidated and the keys of the facts written.
+  Unchanged hash: no LLM call, no write. Changed hash: the old facts listed there
+  are deleted and the new ones written. A fact deleted by eviction meanwhile is
+  skipped on replace.
+- **Provider interface, extended additively.** `AbstractExtractionProvider.extract(
+  text)` stays as is. `ExtractedFact` gains optional `kind` (fact / preference /
+  event / plan), `occurred_at` and `source_indices` (the turn numbers in the
+  prompt), all defaulting to unset, so existing providers and callers are
+  untouched. New `ChatExtractionProvider(complete=callable)` takes any
+  `prompt -> text` function (OpenRouter, OpenAI, Claude or a local model; no new
+  dependency), wraps the thread text in one fixed consolidation prompt, and parses
+  a JSON list `{"text", "kind", "date", "sources": [3, 4]}`. The recipe maps
+  indices back to turn keys; out-of-range indices are dropped, and a fact left
+  with no valid source is dropped (every fact is attributed). Malformed JSON or a
+  provider exception writes nothing and leaves the previous facts and state as
+  they were. The harness passes the step-0 answer model.
+- **Retrieval is popoto, in `ContextAssembler`.** One new option,
+  `derived="show" | "sources"` (default `"show"`), read through the kind / sources
+  declarations: `"show"` ranks facts with turns and renders them `[date] (fact)
+  text`; `"sources"` lets a fact be matched but puts its source turns in the
+  context instead of its text (the LongMemEval paper's fact-augmented keys).
+  Subset arms: (a) `show`, (b) `sources`, (c) `show` plus facts only (turns not
+  ranked) as a check of whether facts alone carry the answer. The winning arm's
+  mode stays; a mode that loses is removed with its tests before landing, so no
+  dead option ships. Models without the declarations behave exactly as today.
+- **Eviction: facts count toward the per-agent cap.** `DefaultMemory` keeps 1000
+  records per agent (`DEFAULT_MEMORY_MAX_RECORDS_PER_AGENT`) and evicts the least
+  relevant; consolidation adds records, so for an agent near the cap it can evict
+  raw turns. That is the stated choice (a fact is a memory like any other, and
+  exempting it would let consolidation grow an agent past its cap). The recipe
+  docs say so and say to raise the cap for agents that consolidate; the cap and
+  the eviction report are untouched. The benchmark sets no cap below its
+  haystack size, as today.
 - **Cost control.** Consolidation runs once per unique session content (LME-S
   haystacks repeat filler sessions across questions), cached on disk by content
   hash in the harness, so every arm and re-run reuses one extraction. Estimate at
@@ -146,11 +187,16 @@ data is fine here: the inputs are public benchmark data and an open-source repo.
 ## Landing: one PR per step
 
 The kernel merges this task's branch as one PR, so one task is one PR. This task
-lands **step 0 + step 1** as its PR when step 1 helps (step 0 alone is harness
-plumbing with no score change; if step 1 fails, this PR is step 0 and the
-measured, removed consolidation as documentation). Each later step that helps is
-built on its own branch stacked on this one, pushed with `push_branch`
-(`valor/205f6290-step2`, …), and named in the delivery so the chat session can
+lands **step 0 + step 1** as its PR when step 1 helps. That bundling is the one
+departure from "each improvement its own PR", and the delivery names it with the
+reason: step 0 is harness plumbing with no score of its own, and a PR of it alone
+would land nothing measurable. If step 1 fails, this PR is step 0 plus the
+measured result written into the plan, with the consolidation code removed.
+Each later step that helps is built on its own branch stacked on this one and
+pushed with `push_branch` (`valor/205f6290-step2`, …). After this PR is
+squash-merged, each stacked branch is rebased onto the new main (dropping the
+already-merged commits) and its tests re-run before it is offered, so its PR
+holds only its own step. The delivery names each branch so the chat session can
 land each as its own PR. No step is folded into another's PR.
 
 ## Out of scope
@@ -172,17 +218,27 @@ and a wrong number would steer Tom's next bets.
   in the request (fake client); unreported provider recorded, not raised; wrong
   provider still a judge error; prompt SHAs unchanged; `rejudge` agreement and
   disagreement list computed correctly from two fake artifacts.
-- Step 1: a thread consolidates into facts carrying `memory_kind="fact"`,
-  `derived_from` (real source keys), speaker, date and the same thread and agent;
-  raw turns byte-identical after; re-running on an unchanged thread makes no LLM
-  call and writes nothing; a changed thread replaces its facts; another agent's
-  or another thread's turns never enter the prompt or the sources; a provider
-  returning malformed JSON, an empty list or an exception writes no facts and
-  leaves the turns intact; records saved before the new fields load as
-  `"turn"` with empty sources; facts render with the `(fact)` marker and turns
-  render byte-identical to today; arm (b) pulls source turns and never the fact
-  text; eviction and decay treat facts like any other record; no LLM call
-  happens anywhere unless `consolidate_thread` is called.
+- Step 1: a thread consolidates into facts carrying kind `"fact"`, `derived_from`
+  (real source keys), speaker, date and the same agent, with no thread and no
+  order value; raw turns byte-identical after; **with facts present,
+  `neighbours=1` output for turns is byte-identical to the same store without
+  facts**, and no fact is ever a neighbour or an anchor; re-running on an
+  unchanged thread makes no LLM call and writes nothing; a changed thread
+  replaces exactly the facts its state record lists (a fact already evicted is
+  skipped); another agent's or another thread's turns never enter the prompt or
+  the sources; out-of-range source indices are dropped and a fact with none left
+  is not written; malformed JSON, an empty list or a provider exception writes no
+  facts and leaves turns, old facts and state intact; a model without the kind /
+  sources declarations raises `ValueError`; records saved before the new fields
+  load as `"turn"` with no sources; existing `ExtractedFact` constructors and
+  providers work unchanged; `derived="show"` renders facts with the `(fact)`
+  marker and turns byte-identical to today; `derived="sources"` puts source turns
+  and never fact text in the context, without duplicating a turn already
+  selected, inside `max_tokens`; a model without the declarations assembles
+  byte-identical to today under either mode; **consolidating for an agent at the
+  cap evicts by the existing rule and the eviction report counts it**, as the
+  docs state; the harness model declares the same fields `DefaultMemory` does;
+  no LLM call happens anywhere unless `consolidate_thread` is called.
 - Step 2: no `now` renders exactly as today; with `now`, past, same-day, future
   and undated memories; timezone-aware arithmetic across a DST boundary.
 - Every step: full suite on DB 15 with pre-existing failures separated (the 10
