@@ -17,6 +17,7 @@ from __future__ import annotations
 import calendar
 import datetime as _dt
 import re
+from typing import Any
 
 __all__ = ["query_time_window"]
 
@@ -65,14 +66,14 @@ def _n(token: str) -> int:
     return int(token) if token.isdigit() else _NUMBER_WORDS[token]
 
 
-def _month_span(year: int, month: int):
+def _month_span(year: int, month: int) -> tuple[_dt.datetime, _dt.datetime]:
     start = _dt.datetime(year, month, 1, tzinfo=_dt.timezone.utc)
     last = calendar.monthrange(year, month)[1]
     end = _dt.datetime(year, month, last, 23, 59, 59, tzinfo=_dt.timezone.utc)
     return start, end
 
 
-def _aware(now):
+def _aware(now: Any) -> _dt.datetime | None:
     if now is None:
         return None
     if isinstance(now, (int, float)) and not isinstance(now, bool):
@@ -84,7 +85,9 @@ def _aware(now):
     return None
 
 
-def query_time_window(text, now=None):
+def query_time_window(
+    text: str | None, now: Any = None
+) -> tuple[_dt.datetime, _dt.datetime] | None:
     """Return ``(start, end)`` aware-UTC datetimes the query names, or ``None``.
 
     Recognised, first match wins in this order:

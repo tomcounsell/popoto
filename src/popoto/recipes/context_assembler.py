@@ -1329,24 +1329,28 @@ def _resolve_content_text(record, content_field) -> str:
     return best
 
 
-def _in_window_first(records, time_field, window):
+def _in_window_first(
+    records: list[Any], time_field: str, window: tuple[Any, Any]
+) -> list[Any]:
     """Stable partition: records whose time falls in ``window`` first.
 
     Records without a usable time, or outside the window, follow in rank
     order, so nothing is dropped.
     """
     lo, hi = window[0].timestamp(), window[1].timestamp()
-    inside, rest = [], []
+    inside: list[Any] = []
+    rest: list[Any] = []
     for r in records:
         k = _time_sort_key(getattr(r, time_field, None))
         (inside if k is not None and lo <= k <= hi else rest).append(r)
     return inside + rest
 
 
-def _cap_per_thread(records, thread_field, cap):
+def _cap_per_thread(records: list[Any], thread_field: str, cap: int) -> list[Any]:
     """Stable partition: records within ``cap`` per thread first, overflow after."""
-    counts: dict = {}
-    head, tail = [], []
+    counts: dict[Any, int] = {}
+    head: list[Any] = []
+    tail: list[Any] = []
     for r in records:
         t = getattr(r, thread_field, None)
         if t is None or t == "":
@@ -1357,7 +1361,7 @@ def _cap_per_thread(records, thread_field, cap):
     return head + tail
 
 
-def _time_sort_key(val):
+def _time_sort_key(val: Any) -> float | None:
     """Comparable epoch for a time value, or ``None`` if it has no usable time."""
     if val is None or isinstance(val, bool):
         return None
@@ -1376,7 +1380,9 @@ def _time_sort_key(val):
     return None
 
 
-def _time_ordered(records, serialized, time_field):
+def _time_ordered(
+    records: list[Any], serialized: list[str], time_field: str
+) -> list[str]:
     """``serialized`` reordered oldest first, when every record has a time.
 
     Ties keep rank order. Any record without a usable time leaves the order
@@ -1389,7 +1395,7 @@ def _time_ordered(records, serialized, time_field):
     return [serialized[i] for i in order]
 
 
-def _format_memory_time(val) -> str:
+def _format_memory_time(val: Any) -> str:
     """Render an event time for the ``"content"`` format: ``2023-05-08 Mon``.
 
     Aware datetimes are converted to UTC first; naive ones are read as given.
@@ -1413,7 +1419,9 @@ def _format_memory_time(val) -> str:
     return str(val).strip()
 
 
-def _memory_prefix(record, speaker_field=None, time_field=None) -> str:
+def _memory_prefix(
+    record: Any, speaker_field: str | None = None, time_field: str | None = None
+) -> str:
     """``"[2023-05-08 Mon] Alex: "`` for a record's declared time and speaker.
 
     Each part appears only when its field is named *and* the record holds a
@@ -2165,7 +2173,9 @@ class ContextAssembler:
         return [r for r in records if _get_key(r) not in excluded_keys]
 
     @staticmethod
-    def _resolve_memory_field(model_class, explicit, class_attr, kwarg_name):
+    def _resolve_memory_field(
+        model_class: Any, explicit: str | None, class_attr: str, kwarg_name: str
+    ) -> str | None:
         name = (
             explicit if explicit is not None else getattr(model_class, class_attr, None)
         )
@@ -2524,7 +2534,7 @@ class ContextAssembler:
             merged = gate_kept
 
         # --- Time window: in-window records first, rank order kept ---
-        if time_window is not None:
+        if time_window is not None and self._time_field_name:
             merged = _in_window_first(merged, self._time_field_name, time_window)
 
         # --- Thread diversity (opt-in) ---
