@@ -170,6 +170,22 @@ assembler = ContextAssembler(
 
 [`SubconsciousMemory`](../guides/subconscious-memory-recipe.md) defaults to `"content"`; `ContextAssembler` keeps `"structured"` so existing call sites are untouched.
 
+#### Who said it and when (`speaker_field`, `time_field`, `now`)
+
+A memory taken from a conversation is often unanswerable without its speaker and date: "I adopted a puppy last Saturday" says neither who nor when. `DefaultMemory` has two optional fields for them, `speaker` and `occurred_at` (when the event happened, distinct from the `relevance` decay clock), and `"content"` renders whichever a record holds before its text:
+
+```
+- [2023-05-08 Mon] Alex: I adopted a puppy last Saturday
+- Sam: Congrats!
+- a memory with neither field set renders exactly as before
+```
+
+Rendering is opt-in by declaration, never inferred from field names: `DefaultMemory` declares `_memory_speaker_field = "speaker"` and `_memory_time_field = "occurred_at"`, and any other model renders them only when it declares the same attributes or passes `speaker_field=` / `time_field=` to the constructor. A model that merely has its own `speaker` field renders as it always did. `occurred_at` should be an aware UTC datetime; the date is rendered in UTC with its weekday, so "last Saturday" can be resolved against it. A naive datetime is rendered as given; epoch seconds and `date`s are accepted; any other value renders as its string.
+
+`assemble(..., now=datetime.now(timezone.utc))` opens the `"content"` block with `Current date: 2026-12-18 Fri`, so the model can turn "three weeks ago" into a date. It is ignored by the other formats, which downstream code may parse. Passing `now` makes the rendered block change once a day; leave it out when [replay stability](prompt-cache-efficiency.md#4-the-injected-block-is-a-pure-function-of-query-and-store) matters more.
+
+Measured on LoCoMo and LongMemEval-S (judged answer accuracy, `gpt-4o-mini`), storing speakers and dates and rendering them this way is the largest single gain popoto's memory has shown on those benchmarks; see [Benchmarks](../benchmarks.md).
+
 !!! tip "`\"content\"` is also the replay-stable choice"
     The other three formats serialize every non-null field, which on a memory model means decay scores, confidence, and access counts — values that change between turns. The same query then renders different bytes on a retry, fork, or resume, and a prompt cache keyed on an exact prefix treats that as a miss.
 
