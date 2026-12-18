@@ -305,12 +305,6 @@ HYBRID_CANDIDATE_MULTIPLIER = 5
 """candidate_limit = max_items * HYBRID_CANDIDATE_MULTIPLIER for per-signal
 retrieval in the hybrid pull path before RRF fusion."""
 
-TIME_WINDOW_OVERFETCH = 3
-"""Extra candidates per arm, in multiples of ``max_items``, fetched when the
-query names a time window, so records dated inside it can be preferred even
-when they rank below the usual cut. Experimental magic number (see
-``Defaults``), pinned here rather than exposed."""
-
 EXCLUDE_HEADROOM_CAP = 200
 """Ceiling on the extra candidates fetched to see past an ``exclude_keys``
 set. Every arm's exclusion filter runs after a bounded fetch, so suppression
@@ -1327,23 +1321,6 @@ def _resolve_content_text(record, content_field) -> str:
         if isinstance(v, str) and len(v.strip()) > len(best):
             best = v.strip()
     return best
-
-
-def _in_window_first(
-    records: list[Any], time_field: str, window: tuple[Any, Any]
-) -> list[Any]:
-    """Stable partition: records whose time falls in ``window`` first.
-
-    Records without a usable time, or outside the window, follow in rank
-    order, so nothing is dropped.
-    """
-    lo, hi = window[0].timestamp(), window[1].timestamp()
-    inside: list[Any] = []
-    rest: list[Any] = []
-    for r in records:
-        k = _time_sort_key(getattr(r, time_field, None))
-        (inside if k is not None and lo <= k <= hi else rest).append(r)
-    return inside + rest
 
 
 def _time_sort_key(val: Any) -> float | None:
@@ -2371,14 +2348,8 @@ class ContextAssembler:
                 aware datetime, date, or epoch seconds). With
                 ``output_format="content"`` the formatted context opens with
                 ``"Current date: 2023-05-20 Sat"`` so relative times in
-                memories can be resolved against it. With a declared
-                ``time_field``, a time the query names ("10 days ago",
-                "last month", "in May 2023") is resolved against ``now``
-                and records dated inside that window are preferred: they
-                move ahead of the rest in rank order, and each arm fetches
-                ``TIME_WINDOW_OVERFETCH`` x ``max_items`` more candidates to
-                find them. ``metadata["time_window"]`` reports the window
-                when one was applied. ``None`` (default) adds nothing.
+                memories can be resolved against it. ``None`` (default)
+                adds nothing; other output formats ignore it.
 
         Returns:
             AssemblyResult with records, proactive, formatted, and metadata.
@@ -2427,21 +2398,6 @@ class ContextAssembler:
         self._exclude_headroom = len(excluded_valid_keys) if excluded_valid_keys else 0
         if record_gate is not None and gate_overfetch:
             self._exclude_headroom += max(0, int(gate_overfetch))
-
-        # Time window named in the query ("10 days ago", "last month", "in
-        # May 2023"), resolved against ``now``. Only with a declared time
-        # field and a ``now``; widens each arm's fetch so in-window records
-        # further down the lexical ranking can still be preferred below.
-        time_window = None
-        if now is not None and self._time_field_name and query_cues:
-            from .time_phrases import query_time_window
-
-            cue_text = " ".join(
-                str(v) for v in query_cues.values() if isinstance(v, str)
-            )
-            time_window = query_time_window(cue_text, now)
-            if time_window is not None:
-                self._exclude_headroom += self.max_items * TIME_WINDOW_OVERFETCH
 
         # Reader-gate accounting (issue #565). Populated only while a gate
         # is active; bare assemble() never sees these keys in metadata.
@@ -2597,10 +2553,6 @@ class ContextAssembler:
                 gate_stats["gate_rejected"] = len(merged) - len(gate_kept)
             merged = gate_kept
 
-        # --- Time window: in-window records first, rank order kept ---
-        if time_window is not None and self._time_field_name:
-            merged = _in_window_first(merged, self._time_field_name, time_window)
-
         # --- Budget selection ---
         # max_items cap
         selected = merged[: self.max_items]
@@ -2739,11 +2691,6 @@ class ContextAssembler:
         # never one opaque number.
         if gate_stats is not None:
             metadata["reader_gate"] = dict(gate_stats)
-
-        # [TIME WINDOW] Present only when the query named a time that was
-        # resolved and applied.
-        if time_window is not None:
-            metadata["time_window"] = [t.isoformat() for t in time_window]
 
         # [METACOGNITIVE] Quality assessment — opt-in, off-by-default so existing
         # callers see bit-for-bit identical metadata.
