@@ -15,13 +15,15 @@ Popoto ships with three benchmark harnesses:
 ## How to check any number on this page
 
 Every figure published here comes from a JSON artifact committed in this
-repository, and the practices below exist so you can audit one rather than
-trust it.
+repository, with one exception named below, and the practices below exist so
+you can audit one rather than trust it.
 
 - **The artifact is the source.** Result pages under
   [Benchmarks results](benchmarks/results/index.md) are generated at build time
   from `tests/benchmarks/results/`. There are no hand-typed result tables to
-  drift from the run that produced them.
+  drift from the run that produced them, except the
+  [December 2026 full-dataset judged table](#judged-accuracy-on-the-full-datasets-december-2026),
+  whose artifacts were not committed; it gives the commands that reproduce it.
 - **The judge is pinned and hashed.** Judged runs record the judge model, the
   generator model, the temperature, and the SHA-256 of both the judge and
   generation prompts. A silent prompt or model swap is a test failure, not a
@@ -825,10 +827,14 @@ provider pinned to OpenAI. Paired 95% intervals on each step's difference:
 speaker/date + prompt +22.5 [20.2, 24.8] LoCoMo, +17.0 [13.2, 20.8]
 LongMemEval; neighbours +10.7 [8.7, 12.7] LoCoMo, +2.8 [0.0, 5.6] LongMemEval.
 Two identical runs disagree on 2.0% (LoCoMo) and 1.3% (LongMemEval) of labels.
-Artifacts are not committed; the commands are below.
+Artifacts are not committed (an exception to
+[How to check any number on this page](#how-to-check-any-number-on-this-page));
+the commands are below. Measured model spend for the whole climb, development
+subset runs included: $6.02 summed from OpenRouter's per-call cost (0 calls
+without a reported cost), against a $6.09 move on the key over the same period.
 
 How the gain splits, from the fixed development subset
-(`fixtures/hill_climb_subset.json`, same models):
+(`tests/benchmarks/fixtures/hill_climb_subset.json`, same models):
 
 - **Speaker and date** (`DefaultMemory.speaker` / `occurred_at`, rendered by
   the `"content"` format): LoCoMo +11.0, LongMemEval +9.3. On LongMemEval about
