@@ -95,11 +95,12 @@ Do NOT include both CORRECT and WRONG in your response, or it will break the eva
 
 Just return the label CORRECT or WRONG in a json format with the key as "label"."""
 
-#: Answer-generation prompt. Not part of the pinned *judge* protocol, but pinned
-#: here (and hashed into the artifact) for reproducibility. Instructs a grounded,
-#: concise answer from the retrieved memories, and to admit when the answer is
-#: not present — so unanswerable/adversarial items are not force-answered.
-ANSWER_GENERATION_PROMPT = """\
+#: The first answer prompt (#458), kept so earlier artifacts can be reproduced
+#: with ``--answer-prompt minimal``. Grounded and concise, but it never tells
+#: the model how to use dates or speakers, and its "say you do not have that
+#: information" clause made the model refuse whenever the answer had to be
+#: put together from more than one memory.
+MINIMAL_ANSWER_PROMPT = """\
 You are a helpful assistant answering a question using ONLY the memories below, \
 which are excerpts retrieved from a user's prior conversations.
 
@@ -112,6 +113,46 @@ Answer the question as concisely as possible using only the information in the \
 memories. If the memories do not contain the information needed to answer, say \
 you do not have that information. Do not invent facts that are not supported by \
 the memories."""
+
+#: Reference prompt for answering from assembled memories (plan
+#: memory_hill_climb_2026_12, step 2). Harness, not popoto: it changes how the
+#: answer model *uses* what popoto retrieved, and docs/features/
+#: context-assembler.md recommends the same text to users. Written from the
+#: failure classes seen in judged runs (relative dates left unresolved, facts
+#: spread over several memories not combined, refusals when the evidence was
+#: present), never from benchmark questions. Not part of the pinned judge
+#: protocol; its SHA-256 goes in every artifact.
+ANSWER_GENERATION_PROMPT = """\
+You are answering a question from memories of past conversations. Each memory \
+may begin with the date it happened, in brackets, and the name of who said it. \
+The memories may begin with the current date.
+
+Memories:
+{context}
+
+Question: {question}
+
+How to answer:
+- Use only the memories as your source of facts.
+- Attribute facts to the right person: "I" in a memory is that memory's \
+speaker. When the question says "I" or "my", it means the user asking.
+- Resolve relative times ("yesterday", "last week", "next month") against the \
+date of the memory they appear in, and answer with the resulting date or \
+period. Work out durations and "how long ago" from the dates given.
+- If the answer is spread over several memories, combine all of them: list, \
+count, add up or compare across them, counting each thing once.
+- If memories disagree, the most recent one is current, unless the question \
+asks about an earlier time.
+- If the question asks what someone would like, prefer or do, infer it from \
+what the memories show about them.
+- Answer concisely. Say you do not have the information only if no memory is \
+relevant to the question."""
+
+#: Selectable answer prompts (``run_external.py --answer-prompt``).
+ANSWER_PROMPTS = {
+    "reference": ANSWER_GENERATION_PROMPT,
+    "minimal": MINIMAL_ANSWER_PROMPT,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -387,6 +428,7 @@ def generate_answer(
     question: str,
     context_texts: List[str],
     context: str | None = None,
+    prompt_template: str | None = None,
 ) -> str:
     """Generate an answer to ``question`` grounded in ``context_texts``.
 
@@ -399,6 +441,8 @@ def generate_answer(
         context: The assembled context as popoto rendered it (speaker and
             date prefixes, current-date line). Used verbatim when given;
             otherwise ``context_texts`` are bulleted.
+        prompt_template: Answer prompt to fill; default
+            :data:`ANSWER_GENERATION_PROMPT`.
 
     Returns:
         The generated answer string (stripped).
@@ -407,7 +451,8 @@ def generate_answer(
         context = (
             "\n".join(f"- {t}" for t in context_texts) if context_texts else "(none)"
         )
-    prompt = ANSWER_GENERATION_PROMPT.format(context=context, question=question)
+    template = prompt_template or ANSWER_GENERATION_PROMPT
+    prompt = template.format(context=context, question=question)
     content = client.chat(
         model=GENERATION_MODEL,
         messages=[{"role": "user", "content": prompt}],
@@ -531,7 +576,7 @@ def estimate_cost(n_items: int) -> dict:
     }
 
 
-def judge_identity() -> dict:
+def judge_identity(answer_prompt: str = "reference") -> dict:
     """Return the pinned judge-identity block recorded in every judged artifact."""
     return {
         "protocol": "mem0/gam",
@@ -540,7 +585,8 @@ def judge_identity() -> dict:
         "generation_model": GENERATION_MODEL,
         "temperature": JUDGE_TEMPERATURE,
         "judge_prompt_sha256": prompt_sha256(LLM_JUDGE_PROMPT),
-        "generation_prompt_sha256": prompt_sha256(ANSWER_GENERATION_PROMPT),
+        "generation_prompt": answer_prompt,
+        "generation_prompt_sha256": prompt_sha256(ANSWER_PROMPTS[answer_prompt]),
         "endpoint": endpoint_name(),
         "provider_pin": (
             OPENROUTER_PROVIDER if endpoint_name() == "openrouter" else None

@@ -411,3 +411,54 @@ def test_generate_answer_uses_rendered_context_verbatim():
     assert "- [2023-05-08 Mon] A: raw" in seen["p"]
     judge_mod.generate_answer(C(), "q?", ["raw"])
     assert "- raw" in seen["p"]
+
+
+# ---------------------------------------------------------------------------
+# Step 2: reference answer prompt
+# ---------------------------------------------------------------------------
+
+#: SHA-256 of the #458 answer prompt, as recorded in every judged artifact
+#: committed before the hill climb.
+MINIMAL_PROMPT_SHA256 = (
+    "f8c5a04fd8287048281cd2ee7e974209ceac4cae2bcd0d2d9d4c2e91a64d7171"
+)
+
+
+def test_minimal_prompt_is_the_original_byte_for_byte():
+    assert judge_mod.prompt_sha256(judge_mod.MINIMAL_ANSWER_PROMPT) == (
+        MINIMAL_PROMPT_SHA256
+    )
+
+
+def test_identity_records_which_answer_prompt():
+    ref = judge_mod.judge_identity("reference")
+    mini = judge_mod.judge_identity("minimal")
+    assert ref["generation_prompt"] == "reference"
+    assert mini["generation_prompt_sha256"] == MINIMAL_PROMPT_SHA256
+    assert ref["generation_prompt_sha256"] != MINIMAL_PROMPT_SHA256
+    # The judge is the same whichever answer prompt is used.
+    assert ref["judge_prompt_sha256"] == mini["judge_prompt_sha256"]
+    assert ref["judge_model"] == mini["judge_model"] == "gpt-4o-mini"
+
+
+def test_generate_answer_fills_the_chosen_template():
+    seen = {}
+
+    class C:
+        def chat(self, model, messages, temperature):
+            seen["p"] = messages[0]["content"]
+            return "x"
+
+    judge_mod.generate_answer(C(), "When?", [], context="- m")
+    assert seen["p"].startswith("You are answering a question from memories")
+    assert "Question: When?" in seen["p"] and "- m" in seen["p"]
+    judge_mod.generate_answer(
+        C(), "When?", [], context="- m", prompt_template=judge_mod.MINIMAL_ANSWER_PROMPT
+    )
+    assert seen["p"].startswith("You are a helpful assistant")
+
+
+def test_reference_prompt_has_no_benchmark_specific_text():
+    p = judge_mod.ANSWER_GENERATION_PROMPT.lower()
+    for word in ("locomo", "longmemeval", "caroline", "melanie", "gold"):
+        assert word not in p

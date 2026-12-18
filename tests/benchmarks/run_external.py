@@ -732,6 +732,7 @@ def judge_one(
     q_result: "QuestionResult",
     client,
     retry_sleep=time.sleep,
+    prompt_template=None,
 ) -> dict:
     """Generate an answer for ``item`` from its retrieved memories, then judge it.
 
@@ -755,7 +756,11 @@ def judge_one(
     try:
         generated = judge_mod.call_with_retry(
             lambda: judge_mod.generate_answer(
-                client, question, context_texts, context=context
+                client,
+                question,
+                context_texts,
+                context=context,
+                prompt_template=prompt_template,
             ),
             sleep=retry_sleep,
         )
@@ -1240,6 +1245,17 @@ def main():
         ),
     )
     parser.add_argument(
+        "--answer-prompt",
+        choices=("reference", "minimal"),
+        default="reference",
+        help=(
+            "Answer prompt for --judged (plan memory_hill_climb_2026_12, step "
+            "2). 'reference' (default) tells the model how to use memory dates "
+            "and speakers and to combine memories; 'minimal' is the original "
+            "#458 prompt. The judge prompt is the same for both."
+        ),
+    )
+    parser.add_argument(
         "--no-now",
         action="store_true",
         help=(
@@ -1543,6 +1559,7 @@ def _run_benchmark(args, bench_db):
         judge_client = judge_mod.build_openai_client()
         key_usage_before = judge_mod.openrouter_key_usage()
 
+    answer_template = judge_mod.ANSWER_PROMPTS[args.answer_prompt]
     judge_pool = None
     judge_futures = []
     if judge_client is not None and args.judge_workers > 1:
@@ -1582,10 +1599,20 @@ def _run_benchmark(args, bench_db):
         if judge_client is not None and q_result.status == "ok":
             if judge_pool is not None:
                 judge_futures.append(
-                    judge_pool.submit(judge_one, item, q_result, judge_client)
+                    judge_pool.submit(
+                        judge_one,
+                        item,
+                        q_result,
+                        judge_client,
+                        prompt_template=answer_template,
+                    )
                 )
             else:
-                judged_results.append(judge_one(item, q_result, judge_client))
+                judged_results.append(
+                    judge_one(
+                        item, q_result, judge_client, prompt_template=answer_template
+                    )
+                )
 
         if q_result.status == "ok":
             logger.debug(
@@ -1646,7 +1673,7 @@ def _run_benchmark(args, bench_db):
     judged_block = None
     if args.judged:
         judged_block = compute_judged_block(judged_results, s["n_total"])
-        aggregate["judge"] = judge_mod.judge_identity()
+        aggregate["judge"] = judge_mod.judge_identity(args.answer_prompt)
         aggregate["judged"] = judged_block
         ledger = getattr(judge_client, "ledger", None)
         if ledger is not None:
