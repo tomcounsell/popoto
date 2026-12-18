@@ -810,7 +810,52 @@ Vector mode (`--retrieval-mode vector`) is **not** supported with `--judged` (th
 diagnostic vector path returns no memory text to answer from) and is rejected up
 front.
 
-#### Popoto's judged accuracy: 0.36
+#### Judged accuracy on the full datasets (December 2026)
+
+| Step | LoCoMo (1,540 scored) | LongMemEval-S (500) | Gain from |
+|---|---:|---:|---|
+| Bare turn text, minimal answer prompt | 45.5 | 55.2 | — |
+| + speaker and date on each memory, + reference answer prompt | 67.9 | 72.2 | popoto rendering + harness (see below) |
+| + `neighbours=1` | **78.6** | **75.0** | popoto |
+| LongMemEval's official judge, same answers | — | 73.8 | (judge, not a step) |
+
+All rows: `gpt-4o-mini` answers and judges (Mem0 judge prompt), lexical
+retrieval, 20 selected turns, temperature 0, through OpenRouter with the
+provider pinned to OpenAI. Paired 95% intervals on each step's difference:
+speaker/date + prompt +22.5 [20.2, 24.8] LoCoMo, +17.0 [13.2, 20.8]
+LongMemEval; neighbours +10.7 [8.7, 12.7] LoCoMo, +2.8 [0.0, 5.6] LongMemEval.
+Two identical runs disagree on 2.0% (LoCoMo) and 1.3% (LongMemEval) of labels.
+Artifacts are not committed; the commands are below.
+
+How the gain splits, from the fixed development subset
+(`fixtures/hill_climb_subset.json`, same models):
+
+- **Speaker and date** (`DefaultMemory.speaker` / `occurred_at`, rendered by
+  the `"content"` format): LoCoMo +11.0, LongMemEval +9.3. On LongMemEval about
+  half of that (+4.7) is the harness passing the question's date as
+  `assemble(now=...)`; the rest is the memories carrying their own dates and
+  speakers. The harness supplies data the datasets always had and the earlier
+  arm dropped, so this is popoto's rendering plus harness ingest, not popoto
+  alone. Temporal questions move most (LoCoMo 20 → 69 on the full set).
+- **Reference answer prompt**: LoCoMo +12.2, LongMemEval +12.7. Harness only;
+  the same prompt is in [ContextAssembler](features/context-assembler.md#answering-from-the-assembled-context).
+- **Neighbours**: at the same context size, plain top-50 retrieval scored 70.0
+  on the LoCoMo subset against 79.2 for top-20 plus neighbours, so most of the
+  gain is the adjacent turns, not the larger budget.
+
+Tried and not kept (subset): a per-session cap on selected turns (LongMemEval
+-4.0), oldest-first rendering (LoCoMo -2.0), and preferring memories dated
+inside a time the question names (LongMemEval flat, temporal -7.5).
+
+```bash
+export OPENROUTER_API_KEY=...   # or OPENAI_API_KEY
+POPOTO_BENCH_DB=15 REDIS_URL=redis://localhost:6379/15 \
+  python -m tests.benchmarks.run_external --dataset locomo --judged \
+  --judge-workers 8 --neighbours 1
+# baseline arm: --memory-metadata none --answer-prompt minimal
+```
+
+#### Earlier result: judged accuracy 0.36 on a two-dialogue subset
 
 **LoCoMo, lexical retrieval, judged answer accuracy: 0.3636.** Scored items
 n=77 (100 questions sampled, 23 adversarial items excluded because the Mem0/GAM
