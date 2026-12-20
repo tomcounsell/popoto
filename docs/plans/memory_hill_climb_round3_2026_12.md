@@ -160,9 +160,10 @@ b. **Hindsight's judge model.** Add a `gpt-oss-120b` judge entry to the model
    publishes it (looked up through the valor:web agent, cited), else the Mem0
    prompt, stated. `hill_climb.py rejudge` the round-2 final artifacts with it.
    This is a reading for the comparison only; the climb's judge stays Muse Ember.
-c. Durable consolidation cache path (default under
-   `~/.cache/popoto_benchmarks/consolidation/`, keyed by model and prompt SHA as
-   today); regenerate LoCoMo and the LME subset; fresh baseline on the subset
+c. Durable consolidation cache: the existing `--consolidation-cache` argument
+   gets a default file under a root settable by `POPOTO_BENCH_CACHE_DIR`
+   (default `~/.cache/popoto_benchmarks/`), keyed by model and prompt SHA as
+   today; no second cache mechanism; regenerate LoCoMo and the LME subset; fresh baseline on the subset
    and LoCoMo full.
 d. **Coverage of the context actually sent.** Extend the existing
    `evidence_coverage` field (no parallel metric): computed also on the final
@@ -200,6 +201,10 @@ LME multi-session. (Cat 3, n=96, is reported, not counted.)
   judged accuracy), (b) lexical + rerank, (c) hybrid + rerank, (d) `graph`
   (popoto's co-occurrence channel, Hindsight's graph analogue) only if (a)–(c)
   leave LoCoMo retrieval misses above half of cat-1 misses.
+- **Before the LME full regeneration (~$12):** the subset gain on LME
+  multi-session must exceed that category's own noise from the round-2 pair of
+  identical runs; otherwise LME is not confirmed on full and only LoCoMo
+  targets can land the step.
 - **Labelling:** a rerank gain is popoto (a new capability a user turns on). A
   gain from `hybrid` alone is a configuration popoto already offers, so it is
   labelled harness-setting and lands as a docs recommendation plus the harness
@@ -277,8 +282,8 @@ number costs more than a slow one.
 
 - Step 0: `gpt-oss-120b` selectable as judge only, its provider pin and prompt
   SHA in the identity block, default pair unchanged byte for byte; rejudge
-  agreement computed from two fake artifacts; context keys and the
-  all/some/none evidence flag computed correctly for LoCoMo (turn evidence ids,
+  agreement computed from two fake artifacts; context keys and
+  `context_evidence_coverage` computed correctly for LoCoMo (turn evidence ids,
   including a fact whose source turn is the evidence) and LME (session ids,
   multi-session needing several); slimmed artifacts carry keys and never text;
   the durable cache root is set by an argument or environment variable and every
