@@ -1330,7 +1330,11 @@ def main():
         "--consolidation-cache",
         type=Path,
         default=None,
-        help="JSONL cache of consolidation replies (harness; reused across runs).",
+        help=(
+            "JSONL cache of consolidation replies (harness; reused across runs). "
+            "Default: $POPOTO_BENCH_CACHE_DIR/consolidation/<model>.jsonl, the "
+            "root defaulting to ~/.cache/popoto_benchmarks."
+        ),
     )
     parser.add_argument(
         "--consolidation-workers",
@@ -1366,6 +1370,17 @@ def main():
             "ContextAssembler neighbours: add up to N turns either side of "
             "each selected turn in its session (plan memory_hill_climb_2026_12, "
             "step 5). Default 0."
+        ),
+    )
+    parser.add_argument(
+        "--rerank",
+        nargs="?",
+        const="cross-encoder/ms-marco-MiniLM-L-6-v2",
+        default=None,
+        help=(
+            "Rerank the assembler's pull pool with a local cross-encoder "
+            "(popoto.recipes.reranker.CrossEncoderReranker; default model "
+            "cross-encoder/ms-marco-MiniLM-L-6-v2). Needs sentence-transformers."
         ),
     )
     parser.add_argument(
@@ -1692,6 +1707,10 @@ def _run_benchmark(args, bench_db):
         assembler_options["max_items"] = args.max_items
     if args.neighbours:
         assembler_options["neighbours"] = args.neighbours
+    if args.rerank:
+        from src.popoto.recipes.reranker import CrossEncoderReranker
+
+        assembler_options["reranker"] = CrossEncoderReranker(args.rerank)
     consolidation_provider = consolidation_stats = consolidation_cache = None
     if args.consolidate:
         if judge_client is None:
@@ -1699,8 +1718,11 @@ def _run_benchmark(args, bench_db):
         from tests.benchmarks import consolidation_axis
 
         consolidation_stats = consolidation_axis.ConsolidationStats()
+        cache_path = args.consolidation_cache or consolidation_axis.default_cache_path(
+            judge_client.answer_model
+        )
         consolidation_provider, consolidation_cache = consolidation_axis.build_provider(
-            judge_client, args.consolidation_cache
+            judge_client, cache_path
         )
     judge_pool = None
     judge_futures = []
@@ -1820,7 +1842,10 @@ def _run_benchmark(args, bench_db):
     # the retrieval question detail so recall and judged accuracy sit side by side
     # in the artifact (never fused into one ranking — #453).
     aggregate["memory_metadata"] = args.memory_metadata
-    aggregate["assembler_options"] = assembler_options
+    aggregate["assembler_options"] = {
+        k: (v.model_name if k == "reranker" else v)
+        for k, v in assembler_options.items()
+    }
     if consolidation_stats is not None:
         aggregate["consolidation"] = dict(
             consolidation_stats.to_dict(),

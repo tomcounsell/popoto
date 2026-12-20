@@ -160,10 +160,12 @@ def slim(artifact: dict) -> dict:
 
 
 def rejudge_labels(
-    artifact: dict, items_by_id: dict, judge_fn, workers: int = 1
+    artifact: dict, items_by_id: dict, judge_fn, workers: int = 1, pass_item=False
 ) -> Dict[str, str]:
     """``{item_id: label}`` from ``judge_fn(question, gold, answer)`` over the
-    artifact's scored items (judged ok, not adversarial).
+    artifact's scored items (judged ok, not adversarial). With ``pass_item``
+    the call is ``judge_fn(item, answer)`` instead, for protocols that need
+    the item's id or question type (LongMemEval's official per-type prompts).
 
     Items missing from ``items_by_id`` are skipped. A ``judge_fn`` that raises
     leaves the item out (an error, not a label).
@@ -177,10 +179,14 @@ def rejudge_labels(
         if item is None:
             continue
         gold = str((item.metadata or {}).get("answer", "") or "")
-        todo.append((q["item_id"], item.query, gold, j.get("generated_answer", "")))
+        todo.append(
+            (q["item_id"], item.query, gold, j.get("generated_answer", ""), item)
+        )
 
     def one(t):
         try:
+            if pass_item:
+                return t[0], judge_fn(t[4], t[3])
             return t[0], judge_fn(t[1], t[2], t[3])
         except Exception:  # noqa: BLE001 - counted as missing, not a label
             return t[0], None
@@ -226,8 +232,53 @@ def label_agreement(artifact: dict, new_labels: Dict[str, str]) -> dict:
         ),
         "stricter": len(stricter),
         "more_lenient": len(lenient),
+        "by_question_type": _agreement_by_type(stored, new_labels, common),
         "disagreements": {"stricter": stricter, "more_lenient": lenient},
     }
+
+
+def _agreement_by_type(stored: dict, new_labels: Dict[str, str], common) -> dict:
+    """Stored and re-judged accuracy per question type, on the common ids."""
+    groups: Dict[str, List[str]] = {}
+    for i in common:
+        groups.setdefault(stored[i][0], []).append(i)
+    out = {}
+    for qt in sorted(groups):
+        ids = groups[qt]
+        out[qt] = {
+            "n": len(ids),
+            "stored_accuracy": round(sum(stored[i][1] for i in ids) / len(ids), 4),
+            "rejudged_accuracy": round(
+                sum(new_labels[i] == "CORRECT" for i in ids) / len(ids), 4
+            ),
+        }
+    return out
+
+
+def official_rejudge_fn(client, model: str):
+    """``judge_fn(item, answer)`` grading with LongMemEval's official per-type
+    prompts and parse on ``model`` (the pinned official model is gpt-4o; this
+    runs the same protocol on another judge). No ``max_tokens`` cap: a
+    reasoning judge spends tokens before its yes/no."""
+    from tests.benchmarks import lme_official_judge as lme
+
+    def judge_fn(item, answer):
+        meta = item.metadata or {}
+        prompt = lme.official_prompt(
+            str(meta.get("question_type", "")),
+            item.query,
+            str(meta.get("answer", "") or ""),
+            answer,
+            lme.is_abstention(item.item_id),
+        )
+        raw = client.chat(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=lme.OFFICIAL_TEMPERATURE,
+        )
+        return "CORRECT" if lme.parse_official(raw) else "WRONG"
+
+    return judge_fn
 
 
 def _dataset_items(name: str) -> dict:
@@ -277,6 +328,12 @@ def main(argv=None) -> int:
     rj.add_argument("dst", type=Path)
     rj.add_argument("--models", required=True)
     rj.add_argument("--workers", type=int, default=8)
+    rj.add_argument(
+        "--protocol",
+        choices=("mem0", "lme-official"),
+        default="mem0",
+        help="judge prompt: Mem0's (default) or LongMemEval's official per-type",
+    )
     cp = sub.add_parser("compare", help="paired comparison of two artifacts")
     cp.add_argument("a", type=Path)
     cp.add_argument("b", type=Path)
@@ -312,19 +369,32 @@ def main(argv=None) -> int:
         client = judge_mod.build_openai_client(args.models)
         before = judge_mod.openrouter_key_usage()
 
-        def judge_fn(question, gold, answer):
-            return judge_mod.call_with_retry(
-                lambda: judge_mod.judge_answer(client, question, gold, answer)
-            )[0]
+        if args.protocol == "lme-official":
+            official = official_rejudge_fn(client, client.judge_model)
+
+            def judge_fn(item, answer):
+                return judge_mod.call_with_retry(lambda: official(item, answer))
+
+        else:
+
+            def judge_fn(question, gold, answer):
+                return judge_mod.call_with_retry(
+                    lambda: judge_mod.judge_answer(client, question, gold, answer)
+                )[0]
 
         labels = rejudge_labels(
-            art, _dataset_items(art["dataset"]), judge_fn, workers=args.workers
+            art,
+            _dataset_items(art["dataset"]),
+            judge_fn,
+            workers=args.workers,
+            pass_item=args.protocol == "lme-official",
         )
         after = judge_mod.openrouter_key_usage()
         out = {
             "source": str(args.src),
             "dataset": art["dataset"],
             "judge": judge_mod.judge_identity(pair=args.models),
+            "protocol": args.protocol,
             "agreement": label_agreement(art, labels),
             "labels": labels,
             "usage": dict(

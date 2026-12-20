@@ -305,6 +305,13 @@ HYBRID_CANDIDATE_MULTIPLIER = 5
 """candidate_limit = max_items * HYBRID_CANDIDATE_MULTIPLIER for per-signal
 retrieval in the hybrid pull path before RRF fusion."""
 
+RERANK_CANDIDATE_MULTIPLIER = 5
+"""With a ``reranker``, the fused pull pool is ``max_items *
+RERANK_CANDIDATE_MULTIPLIER`` candidates (instead of ``max_items * 2``), so the
+reranker can promote a record first-stage ranking left below the cut. Only
+the pool widens: the reranked list is still cut to ``max_items`` and
+``max_tokens``. A magic number for tuning, not user config."""
+
 EXCLUDE_HEADROOM_CAP = 200
 """Ceiling on the extra candidates fetched to see past an ``exclude_keys``
 set. Every arm's exclusion filter runs after a bounded fetch, so suppression
@@ -1618,6 +1625,17 @@ class ContextAssembler:
             int sequence number or a time). Default ``None`` — taken from the
             model class's ``_memory_order_field`` (``DefaultMemory`` declares
             ``"occurred_at"``).
+        reranker: Optional second-stage ranker, ``callable(query: str,
+            texts: list[str]) -> sequence of float`` (one score per text,
+            higher is better). When set, the pull path fetches a wider fused
+            pool (``max_items * RERANK_CANDIDATE_MULTIPLIER``), the reranker
+            reorders it by each record's content text, and the usual
+            ``max_items`` / ``max_tokens`` cut, fact-to-source substitution
+            and neighbour expansion follow unchanged. The context does not
+            grow; only which records fill it changes.
+            :class:`popoto.recipes.reranker.CrossEncoderReranker` is a local
+            cross-encoder. A reranker that raises propagates. Default
+            ``None``: no rerank, byte-identical to before.
         token_counter: Optional ``callable(serialized_text: str) -> int``.
             Receives the exact serialized per-record string the formatter
             emits for the active ``output_format`` (never the record
@@ -1689,8 +1707,10 @@ class ContextAssembler:
         thread_field: str | None = None,
         neighbours: int = 0,
         order_field: str | None = None,
+        reranker: Callable[[str, list[str]], Any] | None = None,
     ):
         self.model_class = model_class
+        self.reranker = reranker
         self.score_weights = score_weights
         self.max_items = max_items
         self.max_tokens = max_tokens
@@ -2064,6 +2084,24 @@ class ContextAssembler:
         return ValidityField.resolve_excluded_keys(
             self.model_class, self._validity_field_name, as_of=t
         )
+
+    def _rerank(self, query_cues, records: list) -> list:
+        """Reorder pull-path ``records`` by ``self.reranker``'s scores.
+
+        The reranker sees the query text and each record's content text and
+        returns one score per text (higher first). Ties keep first-stage
+        order. A reranker that raises propagates: a silent fallback would
+        hide a broken reranker behind plausible results.
+        """
+        query_text = " ".join(str(v) for v in query_cues.values())
+        texts = [str(getattr(r, self._content_field_name, "") or "") for r in records]
+        scores = list(self.reranker(query_text, texts))
+        if len(scores) != len(records):
+            raise ValueError(
+                f"reranker returned {len(scores)} scores for {len(records)} texts"
+            )
+        order = sorted(range(len(records)), key=lambda i: (-float(scores[i]), i))
+        return [records[i] for i in order]
 
     def _fetch_limit(self, base: int) -> int:
         """Widen a candidate fetch to make room for suppressed records.
@@ -2510,6 +2548,8 @@ class ContextAssembler:
             pull_records = self._scope_by_validity(pull_records, excluded_valid_keys)
             if gate_stats is not None:
                 gate_stats["validity_excluded"] += _pre_validity - len(pull_records)
+            if self.reranker is not None and pull_records:
+                pull_records = self._rerank(query_cues, pull_records)
             all_pull_candidates = self._scope_by_tags(
                 all_pull_candidates, allowed_tag_keys
             )
@@ -3206,9 +3246,10 @@ class ContextAssembler:
                 query = query.filter(**filters)
             fusion_weights = _fusion_weights(query_text)
             fusion_weights["graph"] = FUSION_WEIGHT_GRAPH
+            pool = RERANK_CANDIDATE_MULTIPLIER if self.reranker is not None else 2
             candidates = query.fuse(
                 k=RRF_K,
-                limit=self._fetch_limit(self.max_items * 2),
+                limit=self._fetch_limit(self.max_items * pool),
                 weights=fusion_weights,
                 **fuse_kwargs,
             )
