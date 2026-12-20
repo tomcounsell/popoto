@@ -1,0 +1,299 @@
+# Plan: memory hill climb, round 3 (against Hindsight's strengths), 2026-12
+
+Task ccff9a68e9cc. Tom, popoto chat, 2026-12-20 07:48 UTC, on the round-2 result:
+"Next hill climb should be against the strengths of Hindsight, a competing popular
+memory tool". Standing green light (2026-12-18): cheapest models on OpenRouter, the
+Claude subscription or local; Muse models for open-source work. Reading in force
+(set when the task was started): Hindsight's strengths are the question categories
+where its published scores beat popoto's, not its feature list.
+
+Earlier rounds: `docs/plans/memory_hill_climb_2026_12.md` (PR #869),
+`docs/plans/memory_hill_climb_round2_2026_12.md` (PR #870, its Outcome section).
+The repository is public: nothing here names anyone beyond Tom, Valor and Yudame.
+
+## Hindsight's published scores (all self-reported)
+
+Sources, read 2026-12-20:
+
+- [H1] "Hindsight is 20/20", arXiv:2512.12818v1, 14 Dec 2025, Tables 3 and 4
+  (https://arxiv.org/abs/2512.12818). Same numbers in the ACL 2026 demo paper
+  (https://aclanthology.org/2026.acl-demo.27.pdf), July 2026.
+- [H2] Agent Memory Benchmark leaderboard, https://benchmarks.hindsight.ai/benchmarks,
+  undated (footer 2026): Gemini 3.1 Pro answers, Gemini 2.5 Flash-Lite judge.
+  Overall only: LongMemEval-S 94.6, LoCoMo 92.0, plus PersonaMem 32K 86.6,
+  LifeBench 71.5, BEAM (100K 73.4 / 1M 73.9 / 10M 64.1; blog 2026-04-02),
+  PrecisionMemBench 85.7 and retrieval/coding benchmarks with no popoto analogue.
+  No per-category split, so it is reported, not compared.
+
+In [H1], Hindsight runs three configurations: OSS-20B (the whole stack and the
+answers on gpt-oss-20b), OSS-120B (gpt-oss-120b) and Gemini-3 (gpt-oss-120b
+memory, Gemini 3 Pro answers). Judge: gpt-oss-120b, temperature 0; judge prompt
+not stated in the paper. No ablations per mechanism are published.
+
+Mechanisms [H1] credits: four memory networks (world facts, experiences,
+opinions, **observations = entity summaries synthesised from facts**); retrieval
+"TEMPR": four parallel channels (semantic, BM25, graph spreading activation,
+temporal filter) fused by reciprocal rank fusion (k=60), then a **cross-encoder
+rerank** (ms-marco-MiniLM-L-6-v2); entity resolution and links at write time;
+a reflect stage. The ACL paper credits the structured memory, not the reranker,
+for most of the lift, qualitatively.
+
+## Side by side (before): popoto round-2 final vs Hindsight [H1]
+
+popoto: round-2 final, `meta/muse-ember-1.1` answers and judge, Mem0 judge prompt
+(`tests/benchmarks/results/external/hill_climb_2026_12_round2/*_1_consolidation.json`).
+The judges differ (ours: Muse Ember on the Mem0 prompt; theirs: gpt-oss-120b) and
+so do the answer models; Muse Ember is a small model, so OSS-20B is the closest
+in class and OSS-120B the realistic target. Step 0b adds popoto re-judged by
+gpt-oss-120b to narrow the judge difference.
+
+**LongMemEval-S** (500 questions):
+
+| Category | n | popoto | H OSS-20B | H OSS-120B | H Gemini-3 |
+|---|---:|---:|---:|---:|---:|
+| single-session-user | 70 | 95.7 | 95.7 | 100.0 | 97.1 |
+| single-session-assistant | 56 | **100.0** | 94.6 | 98.2 | 96.4 |
+| single-session-preference | 30 | 83.3 | 66.7 | 86.7 | 80.0 |
+| knowledge-update | 78 | 93.6 | 84.6 | 92.3 | 94.9 |
+| temporal-reasoning | 133 | 82.7 | 79.7 | 85.7 | 91.0 |
+| multi-session | 133 | 69.9 | **79.7** | **81.2** | **87.2** |
+| overall | 500 | 84.8 | 83.6 | 89.0 | 91.4 |
+
+**LoCoMo** (1,540 questions, category 5 excluded on our side; [H1] does not say).
+[H1] labels the categories by name only. Its names map onto locomo10's numbers as
+1 = "single-hop", 2 = temporal, 3 = "multi-hop", 4 = "open domain": with our
+category sizes (282 / 321 / 96 / 841) that mapping reproduces all three of its
+overall figures exactly (83.18, 85.67, 89.61), and no other does. Our harness
+help text uses the original LoCoMo names (1 = multi-hop, 3 = open-domain,
+4 = single-hop); the table gives both.
+
+| locomo10 cat (orig. name / [H1] name) | n | popoto | H OSS-20B | H OSS-120B | H Gemini-3 |
+|---|---:|---:|---:|---:|---:|
+| 1 multi-hop / "single-hop" | 282 | 69.1 | **74.1** | **76.8** | **86.2** |
+| 2 temporal / temporal | 321 | **81.9** | 76.3 | 79.4 | 83.8 |
+| 3 open-domain / "multi-hop" | 96 | 54.2 | **64.6** | **62.5** | **70.8** |
+| 4 single-hop / "open domain" | 841 | 89.1 | **91.0** | **93.7** | **95.1** |
+| overall | 1540 | 81.8 | 83.2 | 85.7 | 89.6 |
+
+**Where Hindsight leads** (beyond category sampling noise against at least
+OSS-20B): LongMemEval multi-session (+10 to +17), LoCoMo cat 1 (cross-session
+list questions, +5 to +17), cat 3 (inference about a person, +8 to +17, n=96 so
+noisy), cat 4 (+2 to +6, n=841). LongMemEval temporal is level with OSS-20B and
+within noise of OSS-120B; preference and knowledge-update are level; popoto
+leads on single-session-assistant and LoCoMo temporal.
+
+**Free first diagnosis** (round-2 artifacts, wrong answers by whether any gold
+evidence was in the retriever's top 10; `recall_at_10` is a hit, not "all
+evidence", and the context holds 20 turns plus neighbours, so step 0d redoes
+this exactly):
+
+| | wrong | gold in top 10 | not in top 10 |
+|---|---:|---:|---:|
+| LoCoMo cat 1 | 87 | 37 | 50 |
+| LoCoMo cat 3 | 44 | 15 | 29 |
+| LoCoMo cat 4 | 92 | 43 | 49 |
+| LME multi-session | 40 | 37 | 3 |
+| LME temporal | 23 | 17 | 6 |
+
+So the two leads have different causes, and each matches a mechanism Hindsight
+credits: on LoCoMo more than half the misses are retrieval (TEMPR's fusion and
+rerank); on LongMemEval multi-session the evidence is there and the answer model
+fails to gather it across sessions (observations).
+
+## Models, method, budget
+
+- Model pair fixed from round 2: `meta/muse-ember-1.1` answers and judge,
+  OpenRouter pinned to Meta, reasoning `minimal`, Mem0 judge prompt, answer
+  prompt unchanged (SHAs pinned). Same frozen dev subset
+  (`tests/benchmarks/fixtures/hill_climb_subset.json`: 400 LoCoMo, 150 LME).
+- Every run with `POPOTO_BENCH_DB=15 REDIS_URL=redis://localhost:6379/15` set
+  before Python starts; `redis-cli -n 0 dbsize` recorded before and after.
+- Noise floor carried from round 2 (two identical subset runs): LoCoMo 0.7
+  points (4.3% flips), LME 2.0 points (2.0% flips). Per-category noise is
+  reported from the same pair of runs.
+- **Lands when** the full-dataset score rises beyond both its paired 95%
+  interval and the noise floor on one benchmark (overall or a Hindsight-led
+  category with its own interval clear of zero) and falls beyond them on
+  neither overall. Otherwise reported with its numbers and removed.
+- Each gain labelled **popoto** (what a user installs and turns on) or
+  **harness** (prompt, judge, a setting only the benchmark passes). No question
+  text, gold, category or id reaches anything but the scorer.
+- **The consolidation cache is gone.** Round 2's reply cache lived in its task
+  workspace, which no longer exists; LoCoMo regenerates for under $0.50, but
+  LongMemEval-S's 23,443 sessions cost about $12 to consolidate again. It is
+  regenerated once, into `~/.cache/popoto_benchmarks/consolidation/`, outside
+  any workspace, so later rounds do not pay again. Regenerated facts differ from
+  round 2's (sampling), so the climb's "before" is a fresh baseline on the
+  regenerated cache, reported beside round 2's 81.8 / 84.8. The LME full
+  regeneration happens only when a step first needs a full LME confirmation.
+- **Spend:** measured per call (OpenRouter `usage.cost`), reconciled with the
+  key's usage delta. Estimate: consolidation regeneration ~$12.5, baselines
+  ~$1.5, subset arms ~$3–4, observation passes ~$3, full confirmations ~$4,
+  re-judges <$0.5: about $25. No new full run starts past $25; hard cap $30.
+  This is more than round 2 because of the lost cache; the delivery says so.
+
+## Steps (unknown first)
+
+### 0. Measurement and diagnosis (harness; no popoto change)
+
+a. The before table above, committed in this plan (done at plan time) and in
+   `docs/benchmarks.md` beside the existing leaderboard section, with sources,
+   dates and the self-reported label.
+b. **Hindsight's judge model.** Add a `gpt-oss-120b` judge entry to the model
+   pair registry in `tests/benchmarks/judge.py` (judge role only; provider pinned,
+   one that does not train on prompts; if none is allowed for the key, say so and
+   skip). Use Hindsight's own judge prompt if their open-source benchmark code
+   publishes it (looked up through the valor:web agent, cited), else the Mem0
+   prompt, stated. `hill_climb.py rejudge` the round-2 final artifacts with it.
+   This is a reading for the comparison only; the climb's judge stays Muse Ember.
+c. Durable consolidation cache path (default under
+   `~/.cache/popoto_benchmarks/consolidation/`, keyed by model and prompt SHA as
+   today); regenerate LoCoMo and the LME subset; fresh baseline on the subset
+   and LoCoMo full.
+d. **Exact diagnosis.** Record in each judged question's slimmed metadata the
+   keys of the records that reached the context (keys only, no text) and, from
+   the dataset's evidence ids, whether all / some / none of the gold evidence
+   was in context. Per Hindsight-led category: wrong answers split into
+   "not in context" (retrieval) and "all in context" (reasoning/aggregation).
+   No model spend. This decides the order of steps 1 and 2: whichever class is
+   larger in the led categories goes first; the plan's default is the order
+   below.
+
+### 1. Retrieval: fusion and rerank, as Hindsight's TEMPR (popoto)
+
+Targets LoCoMo cats 1, 3, 4 retrieval misses.
+
+- **What a user gets:** an opt-in rerank stage in `ContextAssembler`: a
+  `reranker` argument taking any `(query, texts) -> scores` callable, plus a
+  built-in `CrossEncoderReranker` (sentence-transformers
+  `cross-encoder/ms-marco-MiniLM-L-6-v2`, local, no API cost). sentence-transformers
+  is only in the `benchmark` extra today; no published extra changes, so the
+  import is guarded and the error names the package to install. The assembler
+  pulls a wider candidate pool (a pinned constant, beside `RRF_K` and
+  `HYBRID_CANDIDATE_MULTIPLIER`, not a kwarg), scores it with the reranker, and
+  fills the token budget from the reranked order. Consolidation's fact-to-source
+  substitution and neighbour expansion apply after rerank, unchanged. No
+  reranker: byte-identical to today.
+- **Subset arms** (no ingest-time LLM cost; each arm ~$0.3): (a) `hybrid`
+  (BM25 + MiniLM vectors via RRF; popoto has it and it was never measured on
+  judged accuracy), (b) lexical + rerank, (c) hybrid + rerank, (d) `graph`
+  (popoto's co-occurrence channel, Hindsight's graph analogue) only if (a)–(c)
+  leave LoCoMo retrieval misses above half of cat-1 misses.
+- **Labelling:** a rerank gain is popoto (a new capability a user turns on). A
+  gain from `hybrid` alone is a configuration popoto already offers, so it is
+  labelled harness-setting and lands as a docs recommendation plus the harness
+  default for the climb, not as a popoto change. Arms that lose are removed
+  with their tests; no dead option ships.
+
+### 2. Observations: entity summaries across sessions (popoto)
+
+Targets LME multi-session (evidence present, not gathered), LoCoMo cat 1 (lists
+across sessions) and cat 3 (inference about a person).
+
+- **What a user gets:** `observe_entities(model_class, agent_id, provider)` in
+  `src/popoto/recipes/consolidation.py`. It reads the agent's facts (kind
+  `"fact"`, from `consolidate_thread`) across all threads in date order, asks
+  the provider for one observation per entity (a person, place, project or
+  standing preference) as a dated running list ("Alex's trips: Lisbon
+  2023-03-02; Kyoto 2023-06-10"), and saves each as a record of the same model
+  with kind `"observation"`, `derived_from` = its source facts' keys, no thread,
+  `occurred_at` = its latest source fact's date. Facts and turns are never
+  changed. Same declarations as round 2 (`_memory_kind_field`,
+  `_memory_sources_field`); a model without them raises `ValueError`.
+- **Long agents:** facts go to the provider in chunks of a pinned size;
+  observations from different chunks with the same normalised entity name are
+  merged by one further provider call for that entity only.
+- **State and cost:** an `ObservationState` sidecar (model + agent) holds the
+  hash of the fact keys last observed and the observation keys written;
+  unchanged hash, no LLM call and no write; changed hash, old observations
+  replaced (an already-evicted one skipped). Malformed replies or a provider
+  exception write nothing and leave the old observations and state intact; an
+  observation citing no valid fact is dropped. Harness caches replies on disk
+  by content hash like consolidation. Estimate: LoCoMo <$0.2, LME subset ~$1,
+  LME full ~$2–3.
+- **Retrieval:** an observation is ranked with turns and facts. A matched
+  observation renders as its own text (it is the aggregate; that is its point),
+  marked `(summary)`. Subset arms: (a) observation text; (b) observation text
+  plus its source turns that fit the budget. A matched fact still substitutes
+  its source turns exactly as in round 2. The losing arm is removed.
+- Eviction: observations count toward the per-agent cap, as facts do; the
+  recipe docs say so.
+
+### Out of scope
+
+- **Temporal retrieval and date handling:** Hindsight does not clearly lead
+  there (LME temporal level with OSS-20B, within noise of OSS-120B; popoto leads
+  LoCoMo temporal), and round 1 (time-aware retrieval, -7.5 temporal subset) and
+  round 2 (relative dates, flat) both failed. Not retried.
+- Preference and knowledge-update (level); Hindsight's opinion network and
+  CARA reflect (no led category depends on them in the evidence above); an
+  answer-time reflect stage (harness, not popoto).
+- Re-consolidating with a different model or prompt; changing the climb's judge
+  or answer prompt; per-question tuning; a PyPI release; observations or
+  rerank running automatically inside `save()`.
+- An answer-model-matched reading on gpt-oss-20b (cheap, but not asked for).
+
+## Landing: one PR per improvement
+
+The kernel merges this task's branch as one PR. Step 0's harness plumbing has
+no score of its own and lands with the first step that helps (named in the
+delivery as the one bundling, as in round 2). A second landed step is built on
+its own branch stacked on the first, pushed with `push_branch`
+(`valor/ccff9a68-step2`), rebased onto main after the first merges, tests
+re-run, so its PR holds only its own step. If neither step helps, the PR is
+step 0 plus the measured results written into this plan's Outcome section.
+
+## Stakes
+
+New opt-in assembler and recipe options reach every popoto user, and the
+Hindsight comparison will steer what Tom bets on next, so a wrong or unfair
+number costs more than a slow one.
+
+## Tests that show it works
+
+- Step 0: `gpt-oss-120b` selectable as judge only, its provider pin and prompt
+  SHA in the identity block, default pair unchanged byte for byte; rejudge
+  agreement computed from two fake artifacts; context keys and the
+  all/some/none evidence flag computed correctly for LoCoMo (turn evidence ids,
+  including a fact whose source turn is the evidence) and LME (session ids,
+  multi-session needing several); slimmed artifacts carry keys and never text;
+  the durable cache path is created, reused across runs and keyed by model and
+  prompt SHA (a changed prompt misses).
+- Step 1: no reranker assembles byte-identical to today (lexical and hybrid);
+  with a fake reranker the context follows its order, inside `max_tokens`,
+  never duplicating a record; fact-to-source substitution and `neighbours=1`
+  behave as before after rerank; another agent's records never enter the pool;
+  a reranker that raises propagates (no silent fallback); the built-in
+  `CrossEncoderReranker` raises a clear `ImportError` naming the package when
+  sentence-transformers is absent, and scores a tiny pair correctly when
+  present (skipped without the extra, as embedding tests are).
+- Step 2: observations carry kind `"observation"`, real fact keys in
+  `derived_from`, no thread, the latest source date and the same agent; facts
+  and turns byte-identical after; another agent's facts never enter the prompt;
+  unchanged facts make no LLM call and write nothing; changed facts replace
+  exactly the listed observations (an evicted one skipped); chunk merge joins
+  the same entity across chunks and keeps different entities apart; malformed
+  JSON, empty list and provider exception write nothing and leave state
+  intact; an observation with no valid source is dropped; a model without the
+  declarations raises `ValueError`; with no observations present, assembly is
+  byte-identical to round 2; a matched observation renders with `(summary)` and
+  a matched fact still substitutes its turns; at the per-agent cap, eviction
+  follows the existing rule and its report counts it; no LLM call happens
+  unless `observe_entities` is called.
+- Every step: full suite on DB 15 with pre-existing failures separated by
+  running base in the same worktree; ruff, black, mypy ratchet;
+  `redis-cli -n 0 dbsize` unchanged.
+
+## Reporting
+
+After each landed step: subset and full scores on both benchmarks with paired
+interval and noise floor, per Hindsight-led category, the source of the gain,
+the step's spend and the running total. The delivery carries the side-by-side
+table before and after (Muse Ember judge, and the gpt-oss-120b re-judge), every
+step tried with its numbers, and total spend with the regeneration cost named.
+
+## Loops
+
+Critique: 1 (the category mapping, the fairness of the comparison and the
+method decide which numbers Tom sees). Review: 1 (new public options in
+`ContextAssembler` and the consolidation recipe).
