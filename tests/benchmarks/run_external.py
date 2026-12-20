@@ -1341,7 +1341,8 @@ def main():
         help=(
             "After ingest, consolidate each session into fact records with "
             "popoto.recipes.consolidation, using the --models answer model "
-            "(plan memory_hill_climb_round2_2026_12). Needs --judged."
+            "(plan memory_hill_climb_round2_2026_12). Replies are cached, so a "
+            "retrieval-only run (no --judged) over a warm cache makes no call."
         ),
     )
     parser.add_argument(
@@ -1757,16 +1758,19 @@ def _run_benchmark(args, bench_db):
         else {}
     )
     if args.consolidate:
-        if judge_client is None:
-            parser.error("--consolidate needs --judged (it uses the answer model)")
         from tests.benchmarks import consolidation_axis
 
+        # Without --judged, a retrieval-only run still consolidates with the
+        # --models answer model (a cached reply costs nothing).
+        consolidation_client = judge_client or judge_mod.build_openai_client(
+            args.models
+        )
         consolidation_stats = consolidation_axis.ConsolidationStats()
         cache_path = args.consolidation_cache or consolidation_axis.default_cache_path(
-            judge_client.answer_model
+            consolidation_client.answer_model
         )
         consolidation_provider, consolidation_cache = consolidation_axis.build_provider(
-            judge_client, cache_path
+            consolidation_client, cache_path
         )
         if args.observe:
             observation_provider = consolidation_axis.observation_provider(

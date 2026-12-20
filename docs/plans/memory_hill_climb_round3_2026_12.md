@@ -341,3 +341,61 @@ before any LME full confirmation. Cache tests use a temporary root.
 Critique: 1 (the category mapping, the fairness of the comparison and the
 method decide which numbers Tom sees). Review: 1 (new public options in
 `ContextAssembler` and the consolidation recipe).
+
+## Progress (2026-12-20, build paused: OpenRouter credit exhausted)
+
+Built and committed: step 0 (gpt-oss-120b re-judge entry, LongMemEval
+official-protocol re-judge, per-type agreement, durable consolidation cache
+default under `$POPOTO_BENCH_CACHE_DIR`, `context_tokens` per question,
+`--token-budget-from`), step 1 (`ContextAssembler(reranker=...)`,
+`popoto.recipes.reranker.CrossEncoderReranker`, harness `--rerank`), step 2
+(`observe_entities`, harness `--observe`). Tests for each.
+
+Step 0d needed no code: `AssemblyResult.records` already holds the final
+context (selected records after fact-to-source substitution, then
+neighbours), so `evidence_coverage` was already measured on the context sent.
+The diagnosis table above is therefore already the post-substitution figure.
+
+**Hindsight's judge on round 2's final answers** (gpt-oss-120b, DeepInfra;
+Mem0 prompt for LoCoMo, which matches the LoCoMo prompt in Hindsight's
+benchmark repo; LongMemEval's official per-type prompts for LongMemEval,
+which match theirs; $0.04):
+
+| | Muse Ember judge | gpt-oss-120b judge |
+|---|---:|---:|
+| LoCoMo overall | 81.8 | 75.8 |
+| cat 1 | 69.1 | 47.5 |
+| cat 2 | 81.9 | 78.5 |
+| cat 3 | 54.2 | 51.0 |
+| cat 4 | 89.1 | 87.0 |
+| LME overall | 84.8 | 82.4 |
+| multi-session | 69.9 | 66.9 |
+| preference | 83.3 | 60.0 |
+| temporal | 82.7 | 82.0 |
+| knowledge-update | 93.6 | 93.6 |
+
+The cat-1 drop is partial lists ("pottery, camping, painting, swimming"
+answered with two of four) that the Muse judge passes and gpt-oss-120b fails.
+
+**Fresh LoCoMo full baseline on the regenerated cache:** 81.4 (round 2: 81.8;
+paired diff -0.4 [-1.6, +0.8]), $0.56.
+
+**Retrieval-only coverage, LoCoMo dev subset (399 scored; free, cached
+facts):** mean share of gold evidence in the context sent / share of
+questions with all of it / mean context tokens.
+
+| arm | cat 1 | cat 3 | cat 4 | all | tokens |
+|---|---|---|---|---|---:|
+| baseline (lexical) | .497 / .247 | .507 / .417 | .945 / .945 | .817 / .759 | 2098 |
+| hybrid | .492 / .247 | .507 / .417 | .945 / .945 | .811 / .754 | 2104 |
+| rerank | .598 / .301 | .528 / .458 | .913 / .909 | .820 / .754 | 2295 |
+| hybrid + rerank | .598 / .301 | .528 / .458 | .913 / .909 | .820 / .754 | 2305 |
+
+Hybrid adds nothing (dropped). Rerank lifts cat-1 coverage by a tenth and
+loses 3 points on cat 4, with 9% more context, so its judged arm must run
+with `--token-budget-from` the baseline.
+
+**Stopped:** the OpenRouter account ran out of credit at 17:00 (total
+credits $74.86, usage $74.99); 406 LongMemEval consolidation calls and 9
+judge calls returned 402, so the LongMemEval subset baseline from that run
+is not usable. Round-3 spend to that point: $4.47 (key usage 70.52 -> 74.99).
