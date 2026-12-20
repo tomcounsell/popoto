@@ -344,6 +344,20 @@ class QuestionResult:
 # ---------------------------------------------------------------------------
 
 
+def load_token_budget(artifact: dict) -> dict:
+    """``{item_id: context_tokens}`` from a judged artifact's questions.
+
+    Items with no recorded ``context_tokens`` (artifacts written before it
+    was recorded, or failed retrievals) are left out, so they run uncapped.
+    """
+    out = {}
+    for q in artifact.get("questions", []):
+        meta = q.get("metadata") or {}
+        if isinstance(meta, dict) and isinstance(meta.get("context_tokens"), int):
+            out[q["item_id"]] = meta["context_tokens"]
+    return out
+
+
 def run_item(
     item: BenchmarkItem,
     retrieval_mode: str = "lexical",
@@ -1397,6 +1411,17 @@ def main():
         ),
     )
     parser.add_argument(
+        "--token-budget-from",
+        type=Path,
+        default=None,
+        help=(
+            "Cap each question's context at the context_tokens a baseline "
+            "artifact recorded for it (max_tokens per item), so an arm that "
+            "changes which records are chosen cannot win by sending more "
+            "context. Harness fairness control; records the source path."
+        ),
+    )
+    parser.add_argument(
         "--official-judge",
         action="store_true",
         help=(
@@ -1726,6 +1751,11 @@ def _run_benchmark(args, bench_db):
         assembler_options["reranker"] = CrossEncoderReranker(args.rerank)
     consolidation_provider = consolidation_stats = consolidation_cache = None
     observation_provider = observation_stats = None
+    token_budget = (
+        load_token_budget(json.loads(args.token_budget_from.read_text()))
+        if args.token_budget_from
+        else {}
+    )
     if args.consolidate:
         if judge_client is None:
             parser.error("--consolidate needs --judged (it uses the answer model)")
@@ -1775,7 +1805,11 @@ def _run_benchmark(args, bench_db):
             supersession_arm=args.supersession,
             memory_metadata=args.memory_metadata,
             use_now=not args.no_now,
-            assembler_options=assembler_options,
+            assembler_options=(
+                dict(assembler_options, max_tokens=token_budget[item.item_id])
+                if item.item_id in token_budget
+                else assembler_options
+            ),
             consolidation_provider=consolidation_provider,
             consolidation_stats=consolidation_stats,
             consolidation_workers=args.consolidation_workers,
@@ -1865,6 +1899,8 @@ def _run_benchmark(args, bench_db):
     # the retrieval question detail so recall and judged accuracy sit side by side
     # in the artifact (never fused into one ranking — #453).
     aggregate["memory_metadata"] = args.memory_metadata
+    if args.token_budget_from:
+        aggregate["token_budget_from"] = str(args.token_budget_from)
     aggregate["assembler_options"] = {
         k: (v.model_name if k == "reranker" else v)
         for k, v in assembler_options.items()

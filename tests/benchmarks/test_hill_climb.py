@@ -891,3 +891,16 @@ def test_rejudge_pass_item_hands_the_item_to_the_judge():
         "a": "WRONG"
     }
     assert seen == [("a", "ans-a")]
+
+
+def test_token_budget_reads_context_tokens_per_item():
+    from tests.benchmarks.run_external import load_token_budget
+
+    art = {
+        "questions": [
+            {"item_id": "a", "metadata": {"context_tokens": 812}},
+            {"item_id": "b", "metadata": {"context_tokens": None}},
+            {"item_id": "c", "metadata": {}},
+        ]
+    }
+    assert load_token_budget(art) == {"a": 812}
