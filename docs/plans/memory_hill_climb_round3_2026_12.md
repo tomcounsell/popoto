@@ -7,6 +7,8 @@ Claude subscription or local; Muse models for open-source work. Reading in force
 (set when the task was started): Hindsight's strengths are the question categories
 where its published scores beat popoto's, not its feature list.
 
+The SOTA gap report's plan is at commit `494052f0` (not on main) and its
+findings went to the chat as a PDF on 2026-12-18; this plan does not rely on it.
 Earlier rounds: `docs/plans/memory_hill_climb_2026_12.md` (PR #869),
 `docs/plans/memory_hill_climb_round2_2026_12.md` (PR #870, its Outcome section).
 The repository is public: nothing here names anyone beyond Tom, Valor and Yudame.
@@ -82,23 +84,29 @@ noisy), cat 4 (+2 to +6, n=841). LongMemEval temporal is level with OSS-20B and
 within noise of OSS-120B; preference and knowledge-update are level; popoto
 leads on single-session-assistant and LoCoMo temporal.
 
-**Free first diagnosis** (round-2 artifacts, wrong answers by whether any gold
-evidence was in the retriever's top 10; `recall_at_10` is a hit, not "all
-evidence", and the context holds 20 turns plus neighbours, so step 0d redoes
-this exactly):
+**Diagnosis from the round-2 artifacts** (no model spend). Wrong answers by
+`metadata.evidence_coverage`, the share of all gold units anywhere in the
+retrieved budget (`run_external.py:409-416`), before fact-to-source substitution
+and neighbour expansion:
 
-| | wrong | gold in top 10 | not in top 10 |
-|---|---:|---:|---:|
-| LoCoMo cat 1 | 87 | 37 | 50 |
-| LoCoMo cat 3 | 44 | 15 | 29 |
-| LoCoMo cat 4 | 92 | 43 | 49 |
-| LME multi-session | 40 | 37 | 3 |
-| LME temporal | 23 | 17 | 6 |
+| | wrong | all gold retrieved | some | none |
+|---|---:|---:|---:|---:|
+| LoCoMo cat 1 | 87 | 5 | 44 | 38 |
+| LoCoMo cat 3 | 44 | 8 | 14 | 22 |
+| LoCoMo cat 4 | 92 | 45 | 7 | 40 |
+| LME multi-session | 40 | 16 | 21 | 3 |
+| LME temporal | 23 | 6 | 11 | 6 |
 
-So the two leads have different causes, and each matches a mechanism Hindsight
-credits: on LoCoMo more than half the misses are retrieval (TEMPR's fusion and
-rerank); on LongMemEval multi-session the evidence is there and the answer model
-fails to gather it across sessions (observations).
+So every Hindsight-led category is mostly a **retrieval coverage** loss: the
+budget is missing at least one needed unit in 82 of 87 LoCoMo cat-1 misses, 36
+of 44 cat-3, 47 of 92 cat-4 and 24 of 40 LME multi-session misses. That is the
+case for retrieval first (step 1; Hindsight credits RRF fusion plus a
+cross-encoder rerank). The aggregation case for observations (step 2) is
+smaller: the 16 LME multi-session misses with every session retrieved, plus
+LoCoMo cat 1/3 questions whose evidence is spread across sessions, where one
+summary record can carry several scattered facts into a fixed budget. Step 0d
+confirms these counts on the context actually sent (after substitution and
+neighbours); the step order rests on the table above.
 
 ## Models, method, budget
 
@@ -112,9 +120,11 @@ fails to gather it across sessions (observations).
   points (4.3% flips), LME 2.0 points (2.0% flips). Per-category noise is
   reported from the same pair of runs.
 - **Lands when** the full-dataset score rises beyond both its paired 95%
-  interval and the noise floor on one benchmark (overall or a Hindsight-led
-  category with its own interval clear of zero) and falls beyond them on
-  neither overall. Otherwise reported with its numbers and removed.
+  interval and the noise floor on overall of one benchmark, or on one of the
+  step's **target categories named in this plan before its subset run** (its
+  own paired interval clear of zero); and falls beyond them on neither
+  overall. Other categories are reported and never count for landing.
+  Otherwise reported with its numbers and removed.
 - Each gain labelled **popoto** (what a user installs and turns on) or
   **harness** (prompt, judge, a setting only the benchmark passes). No question
   text, gold, category or id reaches anything but the scorer.
@@ -125,7 +135,11 @@ fails to gather it across sessions (observations).
   any workspace, so later rounds do not pay again. Regenerated facts differ from
   round 2's (sampling), so the climb's "before" is a fresh baseline on the
   regenerated cache, reported beside round 2's 81.8 / 84.8. The LME full
-  regeneration happens only when a step first needs a full LME confirmation.
+  regeneration happens only when a step first needs a full LME confirmation,
+  and then the LME full baseline is rerun on that regenerated cache first.
+  Every full confirmation is paired against a baseline on the same cache
+  (same facts); a full comparison across two caches is never reported as a
+  step gain.
 - **Spend:** measured per call (OpenRouter `usage.cost`), reconciled with the
   key's usage delta. Estimate: consolidation regeneration ~$12.5, baselines
   ~$1.5, subset arms ~$3–4, observation passes ~$3, full confirmations ~$4,
@@ -150,18 +164,25 @@ c. Durable consolidation cache path (default under
    `~/.cache/popoto_benchmarks/consolidation/`, keyed by model and prompt SHA as
    today); regenerate LoCoMo and the LME subset; fresh baseline on the subset
    and LoCoMo full.
-d. **Exact diagnosis.** Record in each judged question's slimmed metadata the
-   keys of the records that reached the context (keys only, no text) and, from
-   the dataset's evidence ids, whether all / some / none of the gold evidence
-   was in context. Per Hindsight-led category: wrong answers split into
-   "not in context" (retrieval) and "all in context" (reasoning/aggregation).
-   No model spend. This decides the order of steps 1 and 2: whichever class is
-   larger in the led categories goes first; the plan's default is the order
-   below.
+d. **Coverage of the context actually sent.** Extend the existing
+   `evidence_coverage` field (no parallel metric): computed also on the final
+   context after fact-to-source substitution and neighbour expansion, as
+   `context_evidence_coverage`, alongside the existing retrieved-budget value;
+   plus the keys of the records in the final context (keys only, no text) in
+   the slimmed artifact. No model spend. It confirms the diagnosis table and
+   is the per-step evidence that a gain comes from coverage.
 
 ### 1. Retrieval: fusion and rerank, as Hindsight's TEMPR (popoto)
 
-Targets LoCoMo cats 1, 3, 4 retrieval misses.
+**Target categories, named before the subset run:** LoCoMo cat 1 and cat 4,
+LME multi-session. (Cat 3, n=96, is reported, not counted.)
+
+- **Fixed budget.** Round 2's 40-turn window gained nothing, so more context is
+  not the lever. Every arm keeps round 2's context exactly: 20 turns,
+  `neighbours=1`, the same `max_tokens`; rerank and hybrid may only change
+  *which* records enter that budget. The artifact records the mean context
+  tokens per arm, and an arm whose mean exceeds round 2's by more than 2% is
+  fixed before it is scored.
 
 - **What a user gets:** an opt-in rerank stage in `ContextAssembler`: a
   `reranker` argument taking any `(query, texts) -> scores` callable, plus a
@@ -187,8 +208,11 @@ Targets LoCoMo cats 1, 3, 4 retrieval misses.
 
 ### 2. Observations: entity summaries across sessions (popoto)
 
-Targets LME multi-session (evidence present, not gathered), LoCoMo cat 1 (lists
-across sessions) and cat 3 (inference about a person).
+**Target categories, named before the subset run:** LME multi-session and
+LoCoMo cat 1. Justified by the 16 LME multi-session misses with every session
+retrieved and by cat-1 list questions spread across sessions (one summary
+record carries several scattered facts within the same budget); cat 3 is
+reported, not counted. Same fixed budget as step 1.
 
 - **What a user gets:** `observe_entities(model_class, agent_id, provider)` in
   `src/popoto/recipes/consolidation.py`. It reads the agent's facts (kind
@@ -257,9 +281,14 @@ number costs more than a slow one.
   all/some/none evidence flag computed correctly for LoCoMo (turn evidence ids,
   including a fact whose source turn is the evidence) and LME (session ids,
   multi-session needing several); slimmed artifacts carry keys and never text;
-  the durable cache path is created, reused across runs and keyed by model and
-  prompt SHA (a changed prompt misses).
-- Step 1: no reranker assembles byte-identical to today (lexical and hybrid);
+  the durable cache root is set by an argument or environment variable and every
+  test points it at a `tmp_path` home, never the real `~/.cache`; the default
+  root resolves under the home directory (checked as a path, nothing written);
+  the cache is created, reused across runs and keyed by model and prompt SHA (a
+  changed prompt misses); `context_evidence_coverage` is computed on the final
+  context (a fact whose source turn is the evidence counts; a neighbour that is
+  evidence counts) and the retrieved-budget value is unchanged.
+- Step 1: the artifact records mean context tokens per run (checked against round 2's for every arm before scoring); no reranker assembles byte-identical to today (lexical and hybrid);
   with a fake reranker the context follows its order, inside `max_tokens`,
   never duplicating a record; fact-to-source substitution and `neighbours=1`
   behave as before after rerank; another agent's records never enter the pool;
@@ -291,6 +320,16 @@ interval and noise floor, per Hindsight-led category, the source of the gain,
 the step's spend and the running total. The delivery carries the side-by-side
 table before and after (Muse Ember judge, and the gpt-oss-120b re-judge), every
 step tried with its numbers, and total spend with the regeneration cost named.
+
+## Revision 1 (critique)
+
+Diagnosis rebuilt from `evidence_coverage` instead of `recall_at_10`: LME
+multi-session misses are mostly coverage (24 of 40), so it joins step 1's
+targets and step 2 rests on the 16 full-coverage misses plus LoCoMo cat 1. Step
+0d extends `evidence_coverage` instead of adding a metric. Fixed context budget
+in every arm. Target categories named per step before its subset run; only
+those count for landing. LME full baseline rerun on the regenerated cache
+before any LME full confirmation. Cache tests use a temporary root.
 
 ## Loops
 
