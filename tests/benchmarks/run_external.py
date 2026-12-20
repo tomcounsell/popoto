@@ -356,6 +356,8 @@ def run_item(
     consolidation_provider=None,
     consolidation_stats=None,
     consolidation_workers: int = 8,
+    observation_provider=None,
+    observation_stats=None,
 ) -> QuestionResult:
     """Run a single benchmark item through ExternalScenario.
 
@@ -383,6 +385,8 @@ def run_item(
         consolidation_provider=consolidation_provider,
         consolidation_stats=consolidation_stats,
         consolidation_workers=consolidation_workers,
+        observation_provider=observation_provider,
+        observation_stats=observation_stats,
     )
     scenario_result = scenario.execute()
 
@@ -1337,6 +1341,15 @@ def main():
         ),
     )
     parser.add_argument(
+        "--observe",
+        action="store_true",
+        help=(
+            "After consolidation, write one running note per person or topic "
+            "with popoto.recipes.consolidation.observe_entities (round 3 step "
+            "2). Needs --consolidate."
+        ),
+    )
+    parser.add_argument(
         "--consolidation-workers",
         type=int,
         default=8,
@@ -1712,6 +1725,7 @@ def _run_benchmark(args, bench_db):
 
         assembler_options["reranker"] = CrossEncoderReranker(args.rerank)
     consolidation_provider = consolidation_stats = consolidation_cache = None
+    observation_provider = observation_stats = None
     if args.consolidate:
         if judge_client is None:
             parser.error("--consolidate needs --judged (it uses the answer model)")
@@ -1724,6 +1738,13 @@ def _run_benchmark(args, bench_db):
         consolidation_provider, consolidation_cache = consolidation_axis.build_provider(
             judge_client, cache_path
         )
+        if args.observe:
+            observation_provider = consolidation_axis.observation_provider(
+                consolidation_cache
+            )
+            observation_stats = consolidation_axis.ObservationStats()
+    elif args.observe:
+        parser.error("--observe needs --consolidate (it reads the facts)")
     judge_pool = None
     judge_futures = []
     if judge_client is not None and args.judge_workers > 1:
@@ -1758,6 +1779,8 @@ def _run_benchmark(args, bench_db):
             consolidation_provider=consolidation_provider,
             consolidation_stats=consolidation_stats,
             consolidation_workers=args.consolidation_workers,
+            observation_provider=observation_provider,
+            observation_stats=observation_stats,
         )
         results.append(q_result)
 
@@ -1852,6 +1875,8 @@ def _run_benchmark(args, bench_db):
             cache_hits=consolidation_cache.hits,
             cache_misses=consolidation_cache.misses,
         )
+    if observation_stats is not None:
+        aggregate["observations"] = observation_stats.to_dict()
     aggregate["now_passed"] = not args.no_now and args.memory_metadata != "none"
     judged_block = None
     if args.judged:

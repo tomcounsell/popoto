@@ -494,6 +494,8 @@ class ExternalScenario(Scenario):
         consolidation_provider: Optional[Any] = None,
         consolidation_stats: Optional[Any] = None,
         consolidation_workers: int = 8,
+        observation_provider: Optional[Any] = None,
+        observation_stats: Optional[Any] = None,
     ):
         super().__init__(overrides)
         # Consolidation arm (plan memory_hill_climb_round2_2026_12): after
@@ -501,6 +503,9 @@ class ExternalScenario(Scenario):
         self._consolidation_provider = consolidation_provider
         self._consolidation_stats = consolidation_stats
         self._consolidation_workers = consolidation_workers
+        # Round 3 step 2: after consolidation, one observation pass per item.
+        self._observation_provider = observation_provider
+        self._observation_stats = observation_stats
         # Extra ContextAssembler kwargs under test (max_items, neighbours).
         # Empty = the assembler's own defaults.
         self._assembler_options = dict(assembler_options or {})
@@ -833,6 +838,13 @@ class ExternalScenario(Scenario):
                 stats=self._consolidation_stats,
                 workers=self._consolidation_workers,
             )
+            if self._observation_provider is not None:
+                consolidation_axis.observe_item(
+                    self._model_class,
+                    self._agent_id,
+                    self._observation_provider,
+                    stats=self._observation_stats,
+                )
 
     def _extract_units(self, content: str) -> List[tuple]:
         """Turn one turn's text into the record units to write.
@@ -1106,6 +1118,13 @@ class ExternalScenario(Scenario):
                 )
             except Exception as exc:  # noqa: BLE001 - teardown must not raise
                 logger.warning("consolidation state cleanup failed: %s", exc)
+            if self._observation_provider is not None:
+                try:
+                    consolidation_axis.drop_observation_state(
+                        self._model_class, self._agent_id
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("observation state cleanup failed: %s", exc)
         for record in self._saved_records:
             try:
                 record.delete()

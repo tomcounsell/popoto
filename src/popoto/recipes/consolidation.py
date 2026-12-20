@@ -234,9 +234,15 @@ def parse_fact_list(raw: str) -> List[ExtractedFact]:
             elif isinstance(s, str) and s.strip().isdigit():
                 indices.append(int(s.strip()))
         date = entry.get("date")
+        entity = entry.get("entity")
         facts.append(
             ExtractedFact(
                 text=body.strip(),
+                entities=(
+                    [entity.strip()]
+                    if isinstance(entity, str) and entity.strip()
+                    else []
+                ),
                 kind=kind if kind in FACT_LABELS else None,
                 occurred_at=date if isinstance(date, str) and date.strip() else None,
                 source_indices=indices,
@@ -565,4 +571,321 @@ def consolidate_thread(
         facts_removed=removed,
         facts_dropped_unsourced=dropped,
         fact_keys=keys,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Observations: one running note per person or topic, across threads
+# ---------------------------------------------------------------------------
+
+#: Kind value of an observation record.
+OBSERVATION_KIND = "observation"
+
+#: Facts sent to the provider per call. An agent with more facts is observed
+#: in chunks, and the chunks' notes are observed again (same prompt) until one
+#: call holds them all. A magic number for tuning, not user config.
+OBSERVATION_CHUNK = 600
+
+OBSERVATION_PROMPT = """\
+You keep an assistant's notes about the people, places, projects and topics \
+in its memory. Below are facts it has collected from many conversations, one \
+numbered fact per line, oldest first, each with its date when known.
+
+Group the facts by who or what they are about and the kind of thing they \
+record (for example "Alex's trips", "the user's car", "Sam's hobbies", "the \
+user's workout routine"). For every group of two or more facts, write one \
+note:
+- Start with the subject by name ("the user" when it is the user).
+- List every item in the group with its date, oldest first. Keep numbers, \
+names, places, titles and amounts exactly. When the items can be counted, \
+give the count ("3 trips: ...").
+- When a value changed over time, give each value with its date and say \
+which is the latest.
+- Use only what the facts say; add nothing.
+
+Answer with JSON only: a list of objects
+{"entity": "<who or what the note is about>", "text": "<the note>", \
+"sources": [<numbers of the facts it uses>]}
+Answer [] when no group has two or more facts.
+
+Facts:
+{conversation}
+"""
+
+
+OBSERVATION_MERGE_PROMPT = """\
+You keep an assistant's notes about the people, places, projects and topics \
+in its memory. Below are notes written from different parts of its memory, \
+one numbered note per line.
+
+Merge the notes that are about the same subject and the same kind of thing \
+into one note that keeps every item and date from each, oldest first, with \
+the count when the items can be counted and the latest value of anything \
+that changed. Keep every other note as it is. Use only what the notes say.
+
+Answer with JSON only: a list of objects
+{"entity": "<who or what the note is about>", "text": "<the note>", \
+"sources": [<numbers of the notes it comes from>]}
+
+Notes:
+{conversation}
+"""
+
+
+class ObservationState(Model):
+    """What :func:`observe_entities` last wrote for one agent.
+
+    One record per (model class, agent). ``content_hash`` covers the facts
+    observed and the provider's prompt version; ``observation_keys`` lists
+    the observations written, which a re-run replaces.
+    """
+
+    state_id = KeyField()
+    model_name = StringField(default="")
+    agent_id = StringField(default="")
+    content_hash = StringField(default="")
+    observation_keys = ListField(default=list)
+    updated_at = FloatField(default=0.0)
+
+
+def _observation_state_id(model_class: Any, agent_id: Any) -> str:
+    raw = json.dumps([model_class.__name__, str(agent_id), "observations"])
+    return hashlib.sha256(raw.encode()).hexdigest()[:32]
+
+
+@dataclass
+class ObservationResult:
+    """Outcome of one :func:`observe_entities` call.
+
+    ``status`` is ``"observed"``, ``"unchanged"`` (no model call), ``"empty"``
+    (the agent has no facts) or ``"failed"`` (a provider call raised or
+    returned unreadable output; nothing was written).
+    """
+
+    status: str
+    observations_written: int = 0
+    observations_removed: int = 0
+    observations_dropped_unsourced: int = 0
+    calls: int = 0
+    observation_keys: List[str] = dataclass_field(default_factory=list)
+    error: Optional[str] = None
+
+
+@dataclass
+class _Note:
+    text: str
+    when: Any
+    sources: List[str]  # fact keys
+
+
+def agent_facts(model_class: Any, agent_id: Any) -> List[Any]:
+    """The agent's consolidated facts, oldest first (ties by key)."""
+    kind_field = _declared(model_class, "_memory_kind_field")
+    time_field = _declared(model_class, "_memory_time_field")
+    if kind_field is None:
+        return []
+    facts = [
+        r
+        for r in model_class.query.filter(agent_id=agent_id)
+        if getattr(r, kind_field, None) == FACT_KIND
+    ]
+
+    def sort_key(r: Any) -> tuple[bool, float, str]:
+        pos = _order_value(getattr(r, time_field, None)) if time_field else None
+        return (pos is None, pos if pos is not None else 0.0, _key(r))
+
+    return sorted(facts, key=sort_key)
+
+
+def _render_notes(notes: Sequence[_Note]) -> str:
+    lines = []
+    for i, n in enumerate(notes, 1):
+        stamp = _format_time(n.when)
+        body = " ".join((n.text or "").split())
+        lines.append(f"[{i}] [{stamp}] {body}" if stamp else f"[{i}] {body}")
+    return "\n".join(lines)
+
+
+def _format_time(value: Any) -> str:
+    from .context_assembler import _format_memory_time
+
+    return _format_memory_time(value) if value is not None else ""
+
+
+def _latest(values: Sequence[Any]) -> Any:
+    keyed = [(p, v) for v in values if (p := _order_value(v)) is not None]
+    return max(keyed, key=lambda kv: kv[0])[1] if keyed else None
+
+
+def _observe_once(
+    notes: Sequence[_Note], provider: AbstractExtractionProvider
+) -> tuple[List[_Note], int]:
+    """One provider call over ``notes``; returns new notes and the number of
+    returned notes dropped for citing no valid source."""
+    out: List[_Note] = []
+    dropped = 0
+    for obs in provider.extract(_render_notes(notes)):
+        idx = sorted({i for i in (obs.source_indices or []) if 1 <= i <= len(notes)})
+        if not idx:
+            dropped += 1
+            continue
+        used = [notes[i - 1] for i in idx]
+        keys = list(dict.fromkeys(k for n in used for k in n.sources))
+        when = _parse_date(obs.occurred_at) or _latest([n.when for n in used])
+        out.append(_Note(obs.text, when, keys))
+    return out, dropped
+
+
+def observe_entities(
+    model_class: Any,
+    agent_id: Any,
+    provider: AbstractExtractionProvider,
+    merge_provider: Optional[AbstractExtractionProvider] = None,
+) -> ObservationResult:
+    """Write one running note per person or topic from an agent's facts.
+
+    Reads every fact :func:`consolidate_thread` wrote for ``agent_id``,
+    across all threads, oldest first, and asks ``provider`` (normally
+    ``ChatExtractionProvider(complete, prompt=OBSERVATION_PROMPT)``) to group
+    them by subject into notes that list every item with its date and give
+    the latest value of anything that changed. Each note is saved as a record
+    of the same model with kind ``"observation"``, the keys of the facts it
+    used as its sources, no thread (so it is never a neighbour or an anchor),
+    and the latest source date. Turns and facts are never changed.
+
+    An agent with more than :data:`OBSERVATION_CHUNK` facts is observed in
+    chunks, and the chunks' notes go to ``merge_provider`` (normally
+    ``ChatExtractionProvider(complete, prompt=OBSERVATION_MERGE_PROMPT)``;
+    default ``provider``) until one call holds them all, so notes about one
+    subject from different chunks become one.
+
+    Re-running with unchanged facts makes no call and writes nothing;
+    changed facts replace exactly the observations the
+    :class:`ObservationState` lists (one already deleted is skipped). A
+    provider failure writes nothing and keeps the old observations and
+    state. Observations count toward a per-agent record cap like facts do.
+
+    A matched observation is shown to an answer model as its own text by
+    ``ContextAssembler`` (it is the aggregate; unlike a fact, it is not
+    replaced by sources).
+
+    Raises:
+        ValueError: The model lacks ``_memory_kind_field`` or
+            ``_memory_sources_field``, or an ``agent_id`` field.
+    """
+    kind_field = _declared(model_class, "_memory_kind_field")
+    sources_field = _declared(model_class, "_memory_sources_field")
+    if (
+        kind_field is None
+        or sources_field is None
+        or ("agent_id" not in model_class._meta.fields)
+    ):
+        missing = [
+            a
+            for a, n in (
+                ("_memory_kind_field", kind_field),
+                ("_memory_sources_field", sources_field),
+            )
+            if n is None
+        ] or ["an agent_id field"]
+        raise ValueError(
+            f"{model_class.__name__} cannot be observed: declare " + ", ".join(missing)
+        )
+    time_field = _declared(model_class, "_memory_time_field")
+    content_field = "content" if "content" in model_class._meta.fields else None
+
+    facts = agent_facts(model_class, agent_id)
+    if not facts:
+        return ObservationResult(status="empty")
+    notes = [
+        _Note(
+            str(getattr(f, content_field, "") or "") if content_field else str(f),
+            getattr(f, time_field, None) if time_field else None,
+            [_key(f)],
+        )
+        for f in facts
+    ]
+    version = str(getattr(provider, "version", "") or type(provider).__name__)
+    digest = hashlib.sha256(
+        (
+            version
+            + "\n"
+            + "\n".join(_key(f) for f in facts)
+            + "\n"
+            + _render_notes(notes)
+        ).encode()
+    ).hexdigest()
+
+    sid = _observation_state_id(model_class, agent_id)
+    state = ObservationState.query.get(state_id=sid)
+    if state is not None and state.content_hash == digest:
+        return ObservationResult(
+            status="unchanged", observation_keys=list(state.observation_keys or [])
+        )
+
+    calls = 0
+    dropped = 0
+    merger = merge_provider or provider
+    try:
+        level, dropped = _observe_once(notes[:OBSERVATION_CHUNK], provider)
+        calls = 1
+        if len(notes) > OBSERVATION_CHUNK:
+            for i in range(OBSERVATION_CHUNK, len(notes), OBSERVATION_CHUNK):
+                got, d = _observe_once(notes[i : i + OBSERVATION_CHUNK], provider)
+                calls += 1
+                dropped += d
+                level.extend(got)
+            # Merge the chunks' notes, in passes of at most one chunk, until
+            # one pass holds them all (or a pass merges nothing).
+            while True:
+                nxt: List[_Note] = []
+                for i in range(0, len(level), OBSERVATION_CHUNK):
+                    got, d = _observe_once(level[i : i + OBSERVATION_CHUNK], merger)
+                    calls += 1
+                    dropped += d
+                    nxt.extend(got)
+                done = len(level) <= OBSERVATION_CHUNK or len(nxt) >= len(level)
+                level = nxt
+                if done:
+                    break
+    except Exception as exc:  # noqa: BLE001 - a provider failure writes nothing
+        logger.warning("observation of agent %r failed: %s", agent_id, exc)
+        return ObservationResult(status="failed", calls=calls, error=str(exc))
+
+    new_records = []
+    for n in level:
+        kwargs: dict[str, Any] = {
+            "agent_id": agent_id,
+            kind_field: OBSERVATION_KIND,
+            sources_field: n.sources,
+        }
+        if content_field:
+            kwargs[content_field] = n.text
+        if time_field and n.when is not None:
+            kwargs[time_field] = n.when
+        new_records.append(model_class(**kwargs))
+
+    removed = 0
+    if state is not None:
+        for key in state.observation_keys or []:
+            old = model_class.query.get(redis_key=key)
+            if old is not None:
+                old.delete()
+                removed += 1
+    keys = [_key(r) for r in new_records if r.save()]
+    if state is None:
+        state = ObservationState(
+            state_id=sid, model_name=model_class.__name__, agent_id=str(agent_id)
+        )
+    state.content_hash = digest
+    state.observation_keys = keys
+    state.updated_at = time.time()
+    state.save()
+    return ObservationResult(
+        status="observed",
+        observations_written=len(keys),
+        observations_removed=removed,
+        observations_dropped_unsourced=dropped,
+        calls=calls,
+        observation_keys=keys,
     )
