@@ -315,7 +315,8 @@ Additional non-tunable defaults:
 2. **BM25 lexical retrieval**: `BM25Field.search(query_text, limit=max_items×5, allowed_keys=...)` — scored keyword matches, confined to the caller's scope.
 3. **Vector retrieval**: `QueryBuilder._get_vector_scores(query_text, limit=max_items×5)` — cosine similarity via configured embedding provider.
 4. **CoOccurrence graph expansion**: BFS from BM25 top-5 seeds (optional, requires `CoOccurrenceField`).
-5. **RRF fusion**: `query.filter(**filters).fuse(keyword=..., vector=..., graph=..., k=60, limit=max_items×2)` — rank-based fusion, scoped by the same filters.
+5. **RRF fusion**: `query.filter(**filters).fuse(keyword=..., vector=..., graph=..., k=60, limit=max_items×2)` — rank-based fusion, scoped by the same filters. With a `reranker` the limit is `max_items×RERANK_CANDIDATE_MULTIPLIER` (5).
+6. **Rerank** (only with `reranker`): after tag and validity scoping, the pull records are reordered by the reranker's scores before budget selection. This step runs on whatever pull path produced the records; only the hybrid path widens its pool for it.
 
 If both BM25 and vector signals return empty results, the path falls back to the composite path automatically.
 

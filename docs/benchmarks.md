@@ -152,10 +152,12 @@ python -m tests.benchmarks.run_external \
 | `--answer-prompt NAME` | `reference` | `reference` (how to use dates, speakers, several memories) or `minimal` (the #458 prompt, byte for byte). The judge is the same for both. |
 | `--max-items N` | 20 | Records selected for the answer model (harness setting). |
 | `--neighbours N` | 0 | `ContextAssembler(neighbours=N)`: add N turns either side of each selected turn in its session. |
-| `--models PAIR` | `gpt-4o-mini` | Answer + judge model pair for `--judged`: `gpt-4o-mini` (both, provider pinned to OpenAI) or `muse-ember-1.1` (both, provider pinned to Meta, reasoning effort `minimal`). Recorded in the artifact's `judge` block. |
-| `--consolidate` | off | After ingest, consolidate each session into fact records with `popoto.recipes.consolidation`, using the pair's answer model. Needs `--judged`. |
-| `--consolidation-cache FILE` | none | JSONL cache of consolidation replies, keyed by model and prompt, reused across runs (harness only). |
+| `--models PAIR` | `gpt-4o-mini` | Answer + judge model pair for `--judged`: `gpt-4o-mini` (both, provider pinned to OpenAI) `muse-ember-1.1` (both, provider pinned to Meta, reasoning effort `minimal`), or `gpt-oss-120b-judge` (Muse Ember answers, `openai/gpt-oss-120b` judges, pinned to DeepInfra; Hindsight's judge model, used for re-judging). Recorded in the artifact's `judge` block. |
+| `--consolidate` | off | After ingest, consolidate each session into fact records with `popoto.recipes.consolidation`, using the pair's answer model. Without `--judged` it is a retrieval-only run; over a warm cache it makes no model call. |
+| `--consolidation-cache FILE` | `$POPOTO_BENCH_CACHE_DIR/consolidation/<model>.jsonl` | JSONL cache of consolidation replies, keyed by model and prompt, reused across runs (harness only). The root defaults to `~/.cache/popoto_benchmarks`, outside any checkout, so a paid extraction outlives the run. |
 | `--consolidation-workers N` | 8 | Sessions consolidated in parallel per item (speed only). |
+| `--rerank [MODEL]` | off | `ContextAssembler(reranker=CrossEncoderReranker(MODEL))`: rerank the pull pool with a local cross-encoder (default `cross-encoder/ms-marco-MiniLM-L-6-v2`). Needs `sentence-transformers`. |
+| `--token-budget-from FILE` | none | Cap each question's context at the `context_tokens` the baseline artifact FILE recorded for it (`max_tokens` per item), so an arm that changes which records are chosen cannot win by sending more context. Items with no recorded count run uncapped; the path is recorded as `token_budget_from`. |
 | `--official-judge` | off | With `--judged` on `longmemeval-s`, also grade with LongMemEval's official per-type judge (`gpt-4o-2024-08-06`), reported in `judged.official` beside the headline. |
 | `--supersession ARM` | `none` | Supersession producer arm (#692). `none` is byte-identical to the committed baseline — no `ValidityField`, no protocol call. `content-identity` declares a `ValidityField` and routes every write through a label-blind `identity_of()` / `save_and_supersede()` pair. Non-`none` arms write `{slug}_{date}[_mode]_sup-{arm}[_nogate][_judged].{json,md}`, so they never overwrite a baseline artifact. See [Validity gating (V0)](#validity-gating-v0-three-arm-longmemeval-s-study). |
 | `--no-validity-gating` | off | With `--supersession content-identity`, disable read-time gating (`Defaults.VALIDITY_GATING_ENABLED = False`) so superseded records are still written and closed but never excluded from retrieval. No effect with `--supersession none`. |
@@ -984,6 +986,8 @@ POPOTO_BENCH_DB=15 REDIS_URL=redis://localhost:6379/15 \
   --judge-workers 8 --neighbours 1 --models muse-ember-1.1 --consolidate \
   --rerank --token-budget-from BASELINE.json
 python -m tests.benchmarks.hill_climb rejudge RUN.json OUT.json --models gpt-oss-120b-judge
+# LongMemEval's official per-type prompts instead of Mem0's:
+python -m tests.benchmarks.hill_climb rejudge RUN.json OUT.json --models gpt-oss-120b-judge --protocol lme-official
 ```
 
 #### Earlier result: judged accuracy 0.36 on a two-dialogue subset
