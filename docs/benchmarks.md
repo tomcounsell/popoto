@@ -152,10 +152,12 @@ python -m tests.benchmarks.run_external \
 | `--answer-prompt NAME` | `reference` | `reference` (how to use dates, speakers, several memories) or `minimal` (the #458 prompt, byte for byte). The judge is the same for both. |
 | `--max-items N` | 20 | Records selected for the answer model (harness setting). |
 | `--neighbours N` | 0 | `ContextAssembler(neighbours=N)`: add N turns either side of each selected turn in its session. |
-| `--models PAIR` | `gpt-4o-mini` | Answer + judge model pair for `--judged`: `gpt-4o-mini` (both, provider pinned to OpenAI) or `muse-ember-1.1` (both, provider pinned to Meta, reasoning effort `minimal`). Recorded in the artifact's `judge` block. |
-| `--consolidate` | off | After ingest, consolidate each session into fact records with `popoto.recipes.consolidation`, using the pair's answer model. Needs `--judged`. |
-| `--consolidation-cache FILE` | none | JSONL cache of consolidation replies, keyed by model and prompt, reused across runs (harness only). |
+| `--models PAIR` | `gpt-4o-mini` | Answer + judge model pair for `--judged`: `gpt-4o-mini` (both, provider pinned to OpenAI) `muse-ember-1.1` (both, provider pinned to Meta, reasoning effort `minimal`), or `gpt-oss-120b-judge` (Muse Ember answers, `openai/gpt-oss-120b` judges, pinned to DeepInfra; Hindsight's judge model, used for re-judging). Recorded in the artifact's `judge` block. |
+| `--consolidate` | off | After ingest, consolidate each session into fact records with `popoto.recipes.consolidation`, using the pair's answer model. Without `--judged` it is a retrieval-only run; over a warm cache it makes no model call. |
+| `--consolidation-cache FILE` | `$POPOTO_BENCH_CACHE_DIR/consolidation/<model>.jsonl` | JSONL cache of consolidation replies, keyed by model and prompt, reused across runs (harness only). The root defaults to `~/.cache/popoto_benchmarks`, outside any checkout, so a paid extraction outlives the run. |
 | `--consolidation-workers N` | 8 | Sessions consolidated in parallel per item (speed only). |
+| `--rerank [MODEL]` | off | `ContextAssembler(reranker=CrossEncoderReranker(MODEL))`: rerank the pull pool with a local cross-encoder (default `cross-encoder/ms-marco-MiniLM-L-6-v2`). Needs `sentence-transformers`. |
+| `--token-budget-from FILE` | none | Cap each question's context at the `context_tokens` the baseline artifact FILE recorded for it (`max_tokens` per item), so an arm that changes which records are chosen cannot win by sending more context. Items with no recorded count run uncapped; the path is recorded as `token_budget_from`. |
 | `--official-judge` | off | With `--judged` on `longmemeval-s`, also grade with LongMemEval's official per-type judge (`gpt-4o-2024-08-06`), reported in `judged.official` beside the headline. |
 | `--supersession ARM` | `none` | Supersession producer arm (#692). `none` is byte-identical to the committed baseline — no `ValidityField`, no protocol call. `content-identity` declares a `ValidityField` and routes every write through a label-blind `identity_of()` / `save_and_supersede()` pair. Non-`none` arms write `{slug}_{date}[_mode]_sup-{arm}[_nogate][_judged].{json,md}`, so they never overwrite a baseline artifact. See [Validity gating (V0)](#validity-gating-v0-three-arm-longmemeval-s-study). |
 | `--no-validity-gating` | off | With `--supersession content-identity`, disable read-time gating (`Defaults.VALIDITY_GATING_ENABLED = False`) so superseded records are still written and closed but never excluded from retrieval. No effect with `--supersession none`. |
@@ -931,6 +933,61 @@ POPOTO_BENCH_DB=15 REDIS_URL=redis://localhost:6379/15 \
   --judge-workers 8 --neighbours 1 --models muse-ember-1.1 \
   --consolidate --consolidation-cache consolidation_cache.jsonl
 # baseline: drop --consolidate and --consolidation-cache
+```
+
+#### Round 3: against Hindsight's strongest categories (December 2026)
+
+Same model pair as round 2 (`--models muse-ember-1.1`), consolidation on.
+Hindsight's figures are self-reported, from "Hindsight is 20/20"
+(arXiv:2512.12818v1, 14 Dec 2025, Tables 3-4), judged there by gpt-oss-120b.
+Its LoCoMo column names map onto locomo10's category numbers as 1 =
+"single-hop", 2 = temporal, 3 = "multi-hop", 4 = "open domain" (the only
+mapping that reproduces its overall figures from our category sizes). The
+popoto columns are shown under both our judge (Muse Ember, Mem0 prompt) and
+Hindsight's judge model (gpt-oss-120b re-judging the same answers, Mem0 prompt,
+which is also the LoCoMo prompt in Hindsight's benchmark repo).
+
+| LoCoMo category (n) | popoto before | popoto after | before, gpt-oss judge | after, gpt-oss judge | Hindsight OSS-20B / OSS-120B / Gemini-3 |
+|---|---:|---:|---:|---:|---|
+| 1 cross-session lists (282) | 65.6 | **75.5** | 46.5 | **56.7** | 74.1 / 76.8 / 86.2 |
+| 2 temporal (321) | 82.9 | 86.0 | 79.4 | 82.6 | 76.3 / 79.4 / 83.8 |
+| 3 inference about a person (96) | 50.0 | 56.2 | 44.8 | 52.1 | 64.6 / 62.5 / 70.8 |
+| 4 single fact (841) | 89.7 | 89.3 | 88.1 | 87.3 | 91.0 / 93.7 / 95.1 |
+| overall (1,540) | 81.4 | **84.0** | 76.0 | 78.5 | 83.2 / 85.7 / 89.6 |
+
+"Before" is a fresh baseline on regenerated facts (81.4; round 2's 81.8 used
+an earlier extraction, paired difference -0.4 [-1.6, +0.8]). The step:
+`ContextAssembler(reranker=CrossEncoderReranker())`, a local cross-encoder
+reordering a wider candidate pool, each question's context capped at the
+baseline's token count (`--token-budget-from`), so the gain is which memories
+fill the context, not more of them. Paired against the baseline: +2.7 [+1.0,
++4.3] overall, cross-session lists +9.9 [+4.6, +15.3]; the share of list
+questions with every gold turn in the context rose from 23% to 34%. Source of
+the gain: popoto.
+
+LongMemEval-S was not re-run on the full set in this round (budget); its
+development-subset score with the reranker was unchanged (88.7 -> 88.7,
+multi-session +2.5, within noise), so the round-2 per-category figures stand:
+multi-session 69.9 against Hindsight's 79.7 / 81.2 / 87.2. Under LongMemEval's
+official prompts with gpt-oss-120b, round 2's answers score 82.4 overall
+(multi-session 66.9, preference 60.0).
+
+Tried and not kept: hybrid BM25 + vector retrieval (no coverage gain on the
+LoCoMo subset), and one running note per person or topic built from the facts
+across sessions, after Hindsight's "observations" (LoCoMo subset +0.3, lists
+0.0; LongMemEval subset -0.7, multi-session +5.0 [-1.8, +11.7]). The notes are
+not in popoto: their one promising result is inside the noise and would need a
+full LongMemEval run to confirm. Spend: $7.98 in total ($4.47 then $3.51 on a
+second OpenRouter account), all measured per call. Artifacts: `tests/benchmarks/results/external/hill_climb_2026_12_round3/`.
+
+```bash
+POPOTO_BENCH_DB=15 REDIS_URL=redis://localhost:6379/15 \
+  python -m tests.benchmarks.run_external --dataset locomo --judged \
+  --judge-workers 8 --neighbours 1 --models muse-ember-1.1 --consolidate \
+  --rerank --token-budget-from BASELINE.json
+python -m tests.benchmarks.hill_climb rejudge RUN.json OUT.json --models gpt-oss-120b-judge
+# LongMemEval's official per-type prompts instead of Mem0's:
+python -m tests.benchmarks.hill_climb rejudge RUN.json OUT.json --models gpt-oss-120b-judge --protocol lme-official
 ```
 
 #### Earlier result: judged accuracy 0.36 on a two-dialogue subset

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +30,26 @@ from src.popoto.recipes.consolidation import (
     _state_id,
     consolidate_thread,
 )
+
+#: Environment variable naming the benchmark cache root (default
+#: ``~/.cache/popoto_benchmarks``, beside the downloaded datasets).
+CACHE_ROOT_ENV = "POPOTO_BENCH_CACHE_DIR"
+
+
+def default_cache_path(model: str, environ=None, home: Optional[Path] = None) -> Path:
+    """Default ``--consolidation-cache`` file for ``model``.
+
+    Outside any checkout or task workspace, so a paid extraction outlives the
+    run that paid for it (round 2's ~$12 LongMemEval cache was lost with its
+    workspace). Entries are still keyed by model and full prompt, so a changed
+    consolidation prompt misses.
+    """
+    env = os.environ if environ is None else environ
+    root = env.get(CACHE_ROOT_ENV)
+    base = (
+        Path(root) if root else (home or Path.home()) / ".cache" / "popoto_benchmarks"
+    )
+    return base / "consolidation" / (model.replace("/", "__") + ".jsonl")
 
 
 class CachedComplete:

@@ -929,6 +929,7 @@ class ExternalScenario(Scenario):
         # judged mode rejects vector up front, so it is left empty there.
         retrieved_contents: List[str] = []
         retrieved_context: Optional[str] = None
+        context_tokens: Optional[int] = None
         if self.retrieval_mode == "vector":
             # Vector-only diagnostic: pure cosine over the EmbeddingField, no
             # ContextAssembler. _get_vector_scores() returns (redis_key, cosine)
@@ -971,6 +972,7 @@ class ExternalScenario(Scenario):
                 # rendering (speaker/date prefixes when the arm stores them,
                 # the current-date line when a question date is passed).
                 retrieved_context = assembly_result.formatted
+                context_tokens = assembly_result.metadata.get("token_count")
                 for record in assembly_result.records:
                     try:
                         retrieved_keys.append(record.db_key.redis_key)
@@ -1080,6 +1082,7 @@ class ExternalScenario(Scenario):
                 "retrieval_method": retrieval_method,
                 "retrieved_contents": retrieved_contents,
                 "retrieved_context": retrieved_context,
+                "context_tokens": context_tokens,
                 "memory_metadata": self._memory_metadata,
                 "now_passed": now_passed,
                 "supersession_arm": self._supersession_arm,

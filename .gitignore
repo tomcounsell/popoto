@@ -138,3 +138,4 @@ data/
 # removing this line to keep an unrelated change out of a behavior PR is
 # precisely how a stale copy got committed on PR #601.
 PROGRESS.md
+runs/

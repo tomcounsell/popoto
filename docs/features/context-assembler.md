@@ -210,6 +210,24 @@ Each `assemble()` reads every record of each thread a selected record belongs to
 
 On LoCoMo, `neighbours=1` lifted judged accuracy more than handing the model the same number of extra top-ranked turns did; see [Benchmarks](../benchmarks.md).
 
+#### Reranking the candidates (`reranker`)
+
+First-stage retrieval (BM25, vectors, the co-occurrence graph, fused by RRF) is cheap and keyed on words. A cross-encoder reads the question and each candidate together and orders them by meaning, so a memory that answers the question without sharing its words can take a place in the context. `reranker=` takes any `callable(query, texts) -> scores` (one float per text, higher first); `popoto.recipes.reranker.CrossEncoderReranker` runs `cross-encoder/ms-marco-MiniLM-L-6-v2` locally (needs `sentence-transformers`; no API call):
+
+```python
+from popoto.recipes.reranker import CrossEncoderReranker
+
+assembler = ContextAssembler(
+    model_class=DefaultMemory,
+    score_weights={"relevance": 1.0},
+    output_format="content",
+    neighbours=1,
+    reranker=CrossEncoderReranker(),
+)
+```
+
+With a reranker the pull path fetches a wider fused pool (`max_items * RERANK_CANDIDATE_MULTIPLIER`), reorders it by each record's content, and then the usual `max_items` / `max_tokens` cut, fact-to-source substitution and `neighbours` apply unchanged: the context does not grow, only which records fill it. Ties keep first-stage order; a reranker that raises, or returns the wrong number of scores, raises from `assemble()`. Without one, assembly is unchanged. Scoring the pool costs a few hundred milliseconds per call on a laptop CPU.
+
 #### Consolidated facts
 
 A model that declares `_memory_kind_field` and `_memory_sources_field` (`DefaultMemory` does) can hold facts written by [consolidation](consolidation.md) beside its turns. Facts rank like any other record; when one is selected, the turns it came from take its place (same partition, not already selected, inside the tag scope and `record_gate`, within `max_items` and `max_tokens`), and `neighbours` applies to them as usual. The context holds only original turns, rendered as before. A model that declares neither is unaffected.
@@ -297,7 +315,8 @@ Additional non-tunable defaults:
 2. **BM25 lexical retrieval**: `BM25Field.search(query_text, limit=max_items×5, allowed_keys=...)` — scored keyword matches, confined to the caller's scope.
 3. **Vector retrieval**: `QueryBuilder._get_vector_scores(query_text, limit=max_items×5)` — cosine similarity via configured embedding provider.
 4. **CoOccurrence graph expansion**: BFS from BM25 top-5 seeds (optional, requires `CoOccurrenceField`).
-5. **RRF fusion**: `query.filter(**filters).fuse(keyword=..., vector=..., graph=..., k=60, limit=max_items×2)` — rank-based fusion, scoped by the same filters.
+5. **RRF fusion**: `query.filter(**filters).fuse(keyword=..., vector=..., graph=..., k=60, limit=max_items×2)` — rank-based fusion, scoped by the same filters. With a `reranker` the limit is `max_items×RERANK_CANDIDATE_MULTIPLIER` (5).
+6. **Rerank** (only with `reranker`): after tag and validity scoping, the pull records are reordered by the reranker's scores before budget selection. This step runs on whatever pull path produced the records; only the hybrid path widens its pool for it.
 
 If both BM25 and vector signals return empty results, the path falls back to the composite path automatically.
 

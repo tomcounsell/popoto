@@ -78,3 +78,38 @@ def test_consolidate_item_over_bench_model_and_drop_states():
     finally:
         for m in model.query.filter(agent_id=agent):
             m.delete()
+
+
+def test_default_cache_path_root_from_env_or_home(tmp_path):
+    from pathlib import Path
+
+    p = consolidation_axis.default_cache_path(
+        "meta/muse-ember-1.1", environ={"POPOTO_BENCH_CACHE_DIR": str(tmp_path)}
+    )
+    assert p == tmp_path / "consolidation" / "meta__muse-ember-1.1.jsonl"
+    home = tmp_path / "home"
+    p = consolidation_axis.default_cache_path("m", environ={}, home=home)
+    assert p == home / ".cache" / "popoto_benchmarks" / "consolidation" / "m.jsonl"
+    assert not home.exists()  # resolving writes nothing
+    # The real default resolves under the user's home, checked as a path only.
+    real = consolidation_axis.default_cache_path("m", environ={})
+    assert real.is_relative_to(Path.home() / ".cache" / "popoto_benchmarks")
+
+
+def test_cache_under_tmp_root_is_reused_and_keyed_by_prompt(tmp_path):
+    path = consolidation_axis.default_cache_path(
+        "m1", environ={"POPOTO_BENCH_CACHE_DIR": str(tmp_path)}
+    )
+    calls = []
+
+    def call(prompt):
+        calls.append(prompt)
+        return f"reply:{prompt}"
+
+    c = consolidation_axis.CachedComplete(call, "m1", path)
+    assert c("prompt v1") == "reply:prompt v1"
+    assert path.exists() and path.is_relative_to(tmp_path)
+    c2 = consolidation_axis.CachedComplete(call, "m1", path)
+    assert c2("prompt v1") == "reply:prompt v1"
+    assert c2("prompt v2") == "reply:prompt v2"  # a changed prompt misses
+    assert calls == ["prompt v1", "prompt v2"]

@@ -344,6 +344,20 @@ class QuestionResult:
 # ---------------------------------------------------------------------------
 
 
+def load_token_budget(artifact: dict) -> dict:
+    """``{item_id: context_tokens}`` from a judged artifact's questions.
+
+    Items with no recorded ``context_tokens`` (artifacts written before it
+    was recorded, or failed retrievals) are left out, so they run uncapped.
+    """
+    out = {}
+    for q in artifact.get("questions", []):
+        meta = q.get("metadata") or {}
+        if isinstance(meta, dict) and isinstance(meta.get("context_tokens"), int):
+            out[q["item_id"]] = meta["context_tokens"]
+    return out
+
+
 def run_item(
     item: BenchmarkItem,
     retrieval_mode: str = "lexical",
@@ -1323,14 +1337,19 @@ def main():
         help=(
             "After ingest, consolidate each session into fact records with "
             "popoto.recipes.consolidation, using the --models answer model "
-            "(plan memory_hill_climb_round2_2026_12). Needs --judged."
+            "(plan memory_hill_climb_round2_2026_12). Replies are cached, so a "
+            "retrieval-only run (no --judged) over a warm cache makes no call."
         ),
     )
     parser.add_argument(
         "--consolidation-cache",
         type=Path,
         default=None,
-        help="JSONL cache of consolidation replies (harness; reused across runs).",
+        help=(
+            "JSONL cache of consolidation replies (harness; reused across runs). "
+            "Default: $POPOTO_BENCH_CACHE_DIR/consolidation/<model>.jsonl, the "
+            "root defaulting to ~/.cache/popoto_benchmarks."
+        ),
     )
     parser.add_argument(
         "--consolidation-workers",
@@ -1366,6 +1385,28 @@ def main():
             "ContextAssembler neighbours: add up to N turns either side of "
             "each selected turn in its session (plan memory_hill_climb_2026_12, "
             "step 5). Default 0."
+        ),
+    )
+    parser.add_argument(
+        "--rerank",
+        nargs="?",
+        const="cross-encoder/ms-marco-MiniLM-L-6-v2",
+        default=None,
+        help=(
+            "Rerank the assembler's pull pool with a local cross-encoder "
+            "(popoto.recipes.reranker.CrossEncoderReranker; default model "
+            "cross-encoder/ms-marco-MiniLM-L-6-v2). Needs sentence-transformers."
+        ),
+    )
+    parser.add_argument(
+        "--token-budget-from",
+        type=Path,
+        default=None,
+        help=(
+            "Cap each question's context at the context_tokens a baseline "
+            "artifact recorded for it (max_tokens per item), so an arm that "
+            "changes which records are chosen cannot win by sending more "
+            "context. Harness fairness control; records the source path."
         ),
     )
     parser.add_argument(
@@ -1692,15 +1733,30 @@ def _run_benchmark(args, bench_db):
         assembler_options["max_items"] = args.max_items
     if args.neighbours:
         assembler_options["neighbours"] = args.neighbours
+    if args.rerank:
+        from src.popoto.recipes.reranker import CrossEncoderReranker
+
+        assembler_options["reranker"] = CrossEncoderReranker(args.rerank)
     consolidation_provider = consolidation_stats = consolidation_cache = None
+    token_budget = (
+        load_token_budget(json.loads(args.token_budget_from.read_text()))
+        if args.token_budget_from
+        else {}
+    )
     if args.consolidate:
-        if judge_client is None:
-            parser.error("--consolidate needs --judged (it uses the answer model)")
         from tests.benchmarks import consolidation_axis
 
+        # Without --judged, a retrieval-only run still consolidates with the
+        # --models answer model (a cached reply costs nothing).
+        consolidation_client = judge_client or judge_mod.build_openai_client(
+            args.models
+        )
         consolidation_stats = consolidation_axis.ConsolidationStats()
+        cache_path = args.consolidation_cache or consolidation_axis.default_cache_path(
+            consolidation_client.answer_model
+        )
         consolidation_provider, consolidation_cache = consolidation_axis.build_provider(
-            judge_client, args.consolidation_cache
+            consolidation_client, cache_path
         )
     judge_pool = None
     judge_futures = []
@@ -1732,7 +1788,11 @@ def _run_benchmark(args, bench_db):
             supersession_arm=args.supersession,
             memory_metadata=args.memory_metadata,
             use_now=not args.no_now,
-            assembler_options=assembler_options,
+            assembler_options=(
+                dict(assembler_options, max_tokens=token_budget[item.item_id])
+                if item.item_id in token_budget
+                else assembler_options
+            ),
             consolidation_provider=consolidation_provider,
             consolidation_stats=consolidation_stats,
             consolidation_workers=args.consolidation_workers,
@@ -1820,7 +1880,12 @@ def _run_benchmark(args, bench_db):
     # the retrieval question detail so recall and judged accuracy sit side by side
     # in the artifact (never fused into one ranking — #453).
     aggregate["memory_metadata"] = args.memory_metadata
-    aggregate["assembler_options"] = assembler_options
+    if args.token_budget_from:
+        aggregate["token_budget_from"] = str(args.token_budget_from)
+    aggregate["assembler_options"] = {
+        k: (v.model_name if k == "reranker" else v)
+        for k, v in assembler_options.items()
+    }
     if consolidation_stats is not None:
         aggregate["consolidation"] = dict(
             consolidation_stats.to_dict(),

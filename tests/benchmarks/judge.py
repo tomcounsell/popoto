@@ -216,6 +216,11 @@ OPENROUTER_MODEL_SETTINGS: Dict[str, ModelSettings] = {
     # "minimal" is the lowest effort it accepts, and reasoning tokens bill as
     # output, so the effort is pinned with the model.
     "meta/muse-ember-1.1": ModelSettings("Meta", "minimal"),
+    # Hindsight's paper judge (arXiv:2512.12818 section 7.3), used only to
+    # re-judge stored answers for the side-by-side reading (plan
+    # memory_hill_climb_round3_2026_12, step 0b). Open weights, many upstreams;
+    # pinned to DeepInfra's bf16 endpoint, reasoning "low".
+    "openai/gpt-oss-120b": ModelSettings("DeepInfra", "low"),
 }
 
 
@@ -236,6 +241,11 @@ MODEL_PAIRS: Dict[str, ModelPair] = {
     "muse-ember-1.1": ModelPair(
         "muse-ember-1.1", "meta/muse-ember-1.1", "meta/muse-ember-1.1"
     ),
+    # Re-judging only (``hill_climb.py rejudge``): Hindsight's judge model over
+    # answers the climb's pair already wrote. Never a climb pair.
+    "gpt-oss-120b-judge": ModelPair(
+        "gpt-oss-120b-judge", "meta/muse-ember-1.1", "openai/gpt-oss-120b"
+    ),
 }
 
 DEFAULT_MODEL_PAIR = "gpt-4o-mini"
@@ -248,14 +258,13 @@ def _openrouter_id(model: str) -> str:
 def openrouter_settings(model: str) -> ModelSettings:
     """Provider pin and reasoning effort for ``model`` on OpenRouter."""
     mid = _openrouter_id(model)
+    if mid in OPENROUTER_MODEL_SETTINGS:
+        return OPENROUTER_MODEL_SETTINGS[mid]
     if mid.startswith("openai/"):
         return ModelSettings(OPENROUTER_PROVIDER)
-    try:
-        return OPENROUTER_MODEL_SETTINGS[mid]
-    except KeyError:
-        raise ValueError(
-            f"no provider pin for {mid!r}; add it to OPENROUTER_MODEL_SETTINGS"
-        ) from None
+    raise ValueError(
+        f"no provider pin for {mid!r}; add it to OPENROUTER_MODEL_SETTINGS"
+    )
 
 
 class ServedByWrongProviderError(RuntimeError):

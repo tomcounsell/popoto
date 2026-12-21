@@ -784,3 +784,123 @@ def test_rejudge_labels_and_agreement():
     assert agr["disagreements"] == {"stricter": ["b"], "more_lenient": ["c"]}
     assert agr["stored_accuracy"] == pytest.approx(2 / 3, abs=1e-4)
     assert agr["rejudged_accuracy"] == pytest.approx(2 / 3, abs=1e-4)
+
+
+# ---------------------------------------------------------------------------
+# Round 3 step 0b: Hindsight's judge model for re-judging only
+# ---------------------------------------------------------------------------
+
+
+def test_gpt_oss_judge_pins_deepinfra_and_keeps_muse_answers():
+    client, comp = _client(provider="DeepInfra")
+    pair = judge_mod.MODEL_PAIRS["gpt-oss-120b-judge"]
+    assert pair.answer_model == "meta/muse-ember-1.1"
+    adapter = judge_mod._OpenAIAdapter(client, openrouter=True, pair=pair)
+    judge_mod.judge_answer(adapter, "q?", "gold", "ans")
+    req = comp.requests[0]
+    assert req["model"] == "openai/gpt-oss-120b"
+    assert req["extra_body"]["provider"] == {
+        "order": ["DeepInfra"],
+        "allow_fallbacks": False,
+    }
+    assert req["extra_body"]["reasoning"] == {"effort": "low"}
+    # An openai/ id without its own settings still pins OpenAI, as before.
+    assert judge_mod.openrouter_settings("gpt-4o-mini").provider == "OpenAI"
+    ident = judge_mod.judge_identity("reference", "gpt-oss-120b-judge")
+    assert ident["judge_provider_pin"] == "DeepInfra"
+    assert ident["judge_prompt_sha256"] == judge_mod.prompt_sha256(
+        judge_mod.LLM_JUDGE_PROMPT
+    )
+
+
+def test_agreement_reports_each_question_type():
+    art = {
+        "questions": [
+            {
+                "item_id": i,
+                "question_type": qt,
+                "judged": {
+                    "judge_status": "ok",
+                    "adversarial": False,
+                    "judge_label": lab,
+                },
+            }
+            for i, qt, lab in [
+                ("a", "x", "CORRECT"),
+                ("b", "x", "CORRECT"),
+                ("c", "y", "WRONG"),
+            ]
+        ]
+    }
+    agr = hill_climb.label_agreement(
+        art, {"a": "CORRECT", "b": "WRONG", "c": "CORRECT"}
+    )
+    assert agr["by_question_type"] == {
+        "x": {"n": 2, "stored_accuracy": 1.0, "rejudged_accuracy": 0.5},
+        "y": {"n": 1, "stored_accuracy": 0.0, "rejudged_accuracy": 1.0},
+    }
+
+
+def test_official_rejudge_uses_per_type_prompt_on_given_model():
+    from tests.benchmarks import lme_official_judge as lme
+
+    sent = []
+
+    class Fake:
+        def chat(self, model, messages, temperature, max_tokens=None):
+            sent.append((model, messages[0]["content"], max_tokens))
+            return "Reasoning... yes" if "Paris" in messages[0]["content"] else "no"
+
+    fn = hill_climb.official_rejudge_fn(Fake(), "openai/gpt-oss-120b")
+    item = BenchmarkItem(
+        "q1",
+        [],
+        "Where?",
+        set(),
+        {"answer": "Paris", "question_type": "temporal-reasoning"},
+    )
+    assert fn(item, "in Paris") == "CORRECT"
+    model, prompt, max_tokens = sent[0]
+    assert model == "openai/gpt-oss-120b" and max_tokens is None
+    assert prompt == lme.TEMPLATES["temporal-reasoning"].format(
+        "Where?", "Paris", "in Paris"
+    )
+    abs_item = BenchmarkItem(
+        "q2_abs",
+        [],
+        "Who?",
+        set(),
+        {"answer": "unknown", "question_type": "multi-session"},
+    )
+    assert fn(abs_item, "no idea") == "WRONG"
+    assert sent[1][1].startswith("I will give you an unanswerable question")
+
+
+def test_rejudge_pass_item_hands_the_item_to_the_judge():
+    art = _art([("a", "CORRECT", False), ("adv", "CORRECT", True)])
+    items = {
+        i: BenchmarkItem(i, [], f"q-{i}?", set(), {"answer": "g"}) for i in ("a", "adv")
+    }
+    seen = []
+
+    def judge_fn(item, answer):
+        seen.append((item.item_id, answer))
+        return "WRONG"
+
+    assert hill_climb.rejudge_labels(art, items, judge_fn, pass_item=True) == {
+        "a": "WRONG"
+    }
+    assert seen == [("a", "ans-a")]
+
+
+def test_token_budget_reads_context_tokens_per_item():
+    from tests.benchmarks.run_external import load_token_budget
+
+    art = {
+        "questions": [
+            {"item_id": "a", "metadata": {"context_tokens": 812}},
+            {"item_id": "b", "metadata": {"context_tokens": None}},
+            {"item_id": "c", "metadata": {}},
+        ]
+    }
+    assert load_token_budget(art) == {"a": 812}
