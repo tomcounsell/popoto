@@ -971,9 +971,12 @@ official prompts with gpt-oss-120b, round 2's answers score 82.4 overall
 (multi-session 66.9, preference 60.0).
 
 Tried and not kept: hybrid BM25 + vector retrieval (no coverage gain on the
-LoCoMo subset), and per-person/topic observations (`observe_entities`; LoCoMo
-subset +0.3, lists 0.0). Spend: $6.91 in total across two OpenRouter
-accounts. Artifacts: `tests/benchmarks/results/external/hill_climb_2026_12_round3/`.
+LoCoMo subset), and one running note per person or topic built from the facts
+across sessions, after Hindsight's "observations" (LoCoMo subset +0.3, lists
+0.0; LongMemEval subset -0.7, multi-session +5.0 [-1.8, +11.7]). The notes are
+not in popoto: their one promising result is inside the noise and would need a
+full LongMemEval run to confirm. Spend: $7.98 in total ($4.47 then $3.51 on a
+second OpenRouter account), all measured per call. Artifacts: `tests/benchmarks/results/external/hill_climb_2026_12_round3/`.
 
 ```bash
 POPOTO_BENCH_DB=15 REDIS_URL=redis://localhost:6379/15 \

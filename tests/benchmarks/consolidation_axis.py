@@ -24,13 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 from src.popoto.recipes.consolidation import (
-    OBSERVATION_MERGE_PROMPT,
-    OBSERVATION_PROMPT,
     ChatExtractionProvider,
-    ObservationResult,
-    ObservationState,
-    _observation_state_id,
-    observe_entities,
     ConsolidationResult,
     ConsolidationState,
     _state_id,
@@ -154,54 +148,6 @@ def build_provider(client: Any, cache_path: Optional[Path]):
 
     cached = CachedComplete(call, model, cache_path)
     return ChatExtractionProvider(cached), cached
-
-
-def observation_provider(cached: CachedComplete):
-    """``(provider, merge_provider)`` for observations over the same cached
-    model call."""
-    return (
-        ChatExtractionProvider(cached, prompt=OBSERVATION_PROMPT),
-        ChatExtractionProvider(cached, prompt=OBSERVATION_MERGE_PROMPT),
-    )
-
-
-@dataclass
-class ObservationStats:
-    agents: int = 0
-    observed: int = 0
-    failed: int = 0
-    calls: int = 0
-    observations_written: int = 0
-    observations_dropped_unsourced: int = 0
-
-    def add(self, r: ObservationResult) -> None:
-        self.agents += 1
-        self.observed += r.status == "observed"
-        self.failed += r.status == "failed"
-        self.calls += r.calls
-        self.observations_written += r.observations_written
-        self.observations_dropped_unsourced += r.observations_dropped_unsourced
-
-    def to_dict(self) -> dict:
-        return dict(self.__dict__)
-
-
-def observe_item(model_class, agent_id, provider, stats=None) -> ObservationResult:
-    """Observe one item's agent after its threads were consolidated."""
-    r = observe_entities(model_class, agent_id, provider[0], merge_provider=provider[1])
-    if stats is not None:
-        stats.add(r)
-    return r
-
-
-def drop_observation_state(model_class, agent_id) -> bool:
-    state = ObservationState.query.get(
-        state_id=_observation_state_id(model_class, agent_id)
-    )
-    if state is None:
-        return False
-    state.delete()
-    return True
 
 
 def consolidate_item(

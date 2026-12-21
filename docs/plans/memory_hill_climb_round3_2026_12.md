@@ -399,3 +399,28 @@ with `--token-budget-from` the baseline.
 credits $74.86, usage $74.99); 406 LongMemEval consolidation calls and 9
 judge calls returned 402, so the LongMemEval subset baseline from that run
 is not usable. Round-3 spend to that point: $4.47 (key usage 70.52 -> 74.99).
+
+## Outcome (2026-12-22)
+
+Resumed on the team OpenRouter account (budget about $11, Tom 2026-12-21).
+
+| Arm (dev subset unless noted) | LoCoMo | LME-S | Landed |
+|---|---:|---:|---|
+| baseline, regenerated facts | 80.8 | 88.7 | — |
+| rerank, context capped at baseline tokens | 81.8 (cat 1 +11.0 [+1.2, +20.7], cat 4 -1.8) | 88.7 (multi-session +2.5) | — |
+| observations, capped | 81.0 (cat 1 0.0) | 88.0 (multi-session +5.0 [-1.8, +11.7]) | no, removed |
+| **LoCoMo full: rerank vs regenerated baseline** | **81.4 -> 84.0** (+2.7 [+1.0, +4.3]; cat 1 +9.9 [+4.6, +15.3]) | not run | **yes** |
+
+Rerank also reduced mean context tokens (2,100 -> 2,037), so the gain is from
+which records fill the budget. Under the gpt-oss-120b judge: 76.0 -> 78.5.
+
+Not run: LongMemEval-S full. The team account had about $8.6 left after the
+LoCoMo confirmation; the remaining consolidation of LongMemEval-S's ~16,400
+uncached sessions plus a baseline and a rerank run is about $10, so it did not
+fit with margin. Observations were removed from this branch (plan: no dead
+option ships); the build with them is kept on branch
+`valor/ccff9a68-observations` for a later LongMemEval run.
+
+Departure: the subset noise pair was not re-run (budget); the round-2 noise
+floor (0.7 LoCoMo / 2.0 LME) is used. Same-date facts are ordered by text in
+the observation recipe (so the harness cache could hit); removed with it.
