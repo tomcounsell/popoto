@@ -349,3 +349,13 @@ def test_observing_at_the_cap_evicts_by_the_existing_rule(agent, monkeypatch):
     assert res.observations_written == 1
     assert len(list(DefaultMemory.query.filter(agent_id=agent))) == 5
     assert int(get_REDIS_DB().get(counter_key) or 0) == before + 1
+
+
+def test_same_facts_render_the_same_prompt_whatever_their_keys(agent):
+    t = _turn(agent, "s1", "x")
+    _fact(agent, "b same day", 0, t)
+    _fact(agent, "a same day", 0, t)
+    p1 = FakeProvider(TRIPS)
+    observe_entities(DefaultMemory, agent, p1)
+    lines = p1.calls[0].splitlines()
+    assert lines[0].endswith("a same day") and lines[1].endswith("b same day")

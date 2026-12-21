@@ -679,7 +679,7 @@ class _Note:
 
 
 def agent_facts(model_class: Any, agent_id: Any) -> List[Any]:
-    """The agent's consolidated facts, oldest first (ties by key)."""
+    """The agent's consolidated facts, oldest first (ties by text, then key)."""
     kind_field = _declared(model_class, "_memory_kind_field")
     time_field = _declared(model_class, "_memory_time_field")
     if kind_field is None:
@@ -690,9 +690,14 @@ def agent_facts(model_class: Any, agent_id: Any) -> List[Any]:
         if getattr(r, kind_field, None) == FACT_KIND
     ]
 
-    def sort_key(r: Any) -> tuple[bool, float, str]:
+    content_field = "content" if "content" in model_class._meta.fields else None
+
+    def sort_key(r: Any) -> tuple[bool, float, str, str]:
+        # Ties by text, then key: the same facts render the same prompt
+        # whatever keys they were saved under, so a provider cache can hit.
         pos = _order_value(getattr(r, time_field, None)) if time_field else None
-        return (pos is None, pos if pos is not None else 0.0, _key(r))
+        text = str(getattr(r, content_field, "") or "") if content_field else ""
+        return (pos is None, pos if pos is not None else 0.0, text, _key(r))
 
     return sorted(facts, key=sort_key)
 
