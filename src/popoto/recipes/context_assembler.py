@@ -2085,7 +2085,7 @@ class ContextAssembler:
             self.model_class, self._validity_field_name, as_of=t
         )
 
-    def _rerank(self, query_cues, records: list) -> list:
+    def _rerank(self, query_cues: dict[str, Any], records: list[Any]) -> list[Any]:
         """Reorder pull-path ``records`` by ``self.reranker``'s scores.
 
         The reranker sees the query text and each record's content text and
@@ -2093,9 +2093,13 @@ class ContextAssembler:
         order. A reranker that raises propagates: a silent fallback would
         hide a broken reranker behind plausible results.
         """
+        reranker = self.reranker
+        if reranker is None:
+            return records
         query_text = " ".join(str(v) for v in query_cues.values())
-        texts = [str(getattr(r, self._content_field_name, "") or "") for r in records]
-        scores = list(self.reranker(query_text, texts))
+        field = self._content_field_name or "content"
+        texts = [str(getattr(r, field, "") or "") for r in records]
+        scores = list(reranker(query_text, texts))
         if len(scores) != len(records):
             raise ValueError(
                 f"reranker returned {len(scores)} scores for {len(records)} texts"
