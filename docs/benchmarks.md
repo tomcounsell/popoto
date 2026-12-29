@@ -965,19 +965,40 @@ fill the context, not more of them. Paired against the baseline: +2.7 [+1.0,
 questions with every gold turn in the context rose from 23% to 34%. Source of
 the gain: popoto.
 
-LongMemEval-S was not re-run on the full set in this round (budget); its
-development-subset score with the reranker was unchanged (88.7 -> 88.7,
-multi-session +2.5, within noise), so the round-2 per-category figures stand:
-multi-session 69.9 against Hindsight's 79.7 / 81.2 / 87.2. Under LongMemEval's
-official prompts with gpt-oss-120b, round 2's answers score 82.4 overall
-(multi-session 66.9, preference 60.0).
+**LongMemEval-S, full 500 questions, reranker on vs off** (run 2026-12-29,
+after the round; same model pair, same regenerated facts in both arms, rerank
+arm's context capped at the baseline's per-question token count):
+
+| LongMemEval-S category (n) | round 2 | popoto before | popoto after | paired diff [95%] | Hindsight OSS-20B / OSS-120B / Gemini-3 |
+|---|---:|---:|---:|---|---|
+| multi-session (133) | 69.9 | 67.7 | **75.9** | +8.3 [+2.4, +14.2] | 79.7 / 81.2 / 87.2 |
+| temporal-reasoning (133) | 82.7 | 83.5 | 88.7 | +5.3 [+0.0, +10.5] | 79.7 / 85.7 / 91.0 |
+| knowledge-update (78) | 93.6 | 93.6 | 97.4 | +3.8 [-0.4, +8.1] | 84.6 / 92.3 / 94.9 |
+| single-session-preference (30) | 83.3 | 80.0 | 90.0 | +10.0 [-4.2, +24.2] | 66.7 / 86.7 / 80.0 |
+| single-session-user (70) | 95.7 | 98.6 | 98.6 | 0.0 | 95.7 / 100.0 / 97.1 |
+| single-session-assistant (56) | 100.0 | 100.0 | 98.2 | -1.8 [-5.2, +1.7] | 94.6 / 98.2 / 96.4 |
+| overall (500) | 84.8 | 84.6 | **89.2** | **+4.6 [+2.2, +7.0]** | 83.6 / 89.0 / 91.4 |
+
+The overall gain clears both its paired interval and the 2.0-point noise floor,
+and multi-session, where Hindsight leads most, rises 8.3 points (interval clear
+of zero); no category falls beyond its interval. Mean context fell from 8,966
+to 7,519 tokens per question, so, as on LoCoMo, the gain is which memories fill
+the context. On the 150-question development subset the reranker had shown no
+change (88.7 -> 88.7): that subset was too small to see it. "Before" is a fresh
+baseline on regenerated facts (paired against round 2's 84.8: -0.2 [-1.7,
++1.3]). Source of the gain: popoto. Spend: $8.95 measured on the account
+(about $8.3 writing facts for the 16,506 sessions not yet cached, the first
+698 in an interrupted attempt, then $0.6 for two arms of answers and judging), all on Muse Ember. Hindsight's figures are self-reported
+and judged by gpt-oss-120b; ours are not re-judged that way for this run.
+Artifacts: `tests/benchmarks/results/external/hill_climb_2026_12_round3/lme_full/`
+(the three per-category runs of each arm merged into one file per arm).
 
 Tried and not kept: hybrid BM25 + vector retrieval (no coverage gain on the
 LoCoMo subset), and one running note per person or topic built from the facts
 across sessions, after Hindsight's "observations" (LoCoMo subset +0.3, lists
 0.0; LongMemEval subset -0.7, multi-session +5.0 [-1.8, +11.7]). The notes are
-not in popoto: their one promising result is inside the noise and would need a
-full LongMemEval run to confirm. Spend: $7.98 in total ($4.47 then $3.51 on a
+not in popoto: their one promising result was inside the noise and has not been
+run on the full LongMemEval set. Spend: $7.98 in total ($4.47 then $3.51 on a
 second OpenRouter account), all measured per call. Artifacts: `tests/benchmarks/results/external/hill_climb_2026_12_round3/`.
 
 ```bash
