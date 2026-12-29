@@ -136,9 +136,18 @@ the four artifacts (slimmed) and the identical-run compare outputs under
 on 40 questions, cat 3 flat on 25. The same subset showed the reranker flat
 and the full set then showed it +4.6 overall, +8.3 multi-session. The
 aggregation diagnosis above (21 of 32 misses have all the evidence and fail to
-count it) is exactly what a pre-built dated running list addresses. The round-3
-code was not kept anywhere reachable (the branch was never pushed), so it is
-rebuilt from the round-3 plan's step-2 spec, which stands:
+count it) is exactly what a pre-built dated running list addresses.
+
+**The round-3 code is recovered, not rebuilt.** GitHub keeps PR #872's head
+(`refs/pull/872/head`, fetched 2026-12-29 from `tomcounsell/popoto`). Its
+commit `7a4767a4` "observations removed" deletes exactly the observation code:
+`src/popoto/recipes/consolidation.py` (328 lines), `tests/test_observations.py`
+(361), `docs/features/consolidation.md` (35), the harness `--observe` in
+`run_external.py`, `consolidation_axis.py` and `scenarios/external_base.py`.
+Step 1 reverts that commit's code and docs hunks onto main (results and plan
+hunks excluded), so the retried code is the code round 3 measured, then
+resolves conflicts with what landed since (the reranker is already on main in
+the same form). Its spec, for review against the recovered code:
 
 - `observe_entities(model_class, agent_id, provider)` in
   `src/popoto/recipes/consolidation.py`: reads the agent's facts (kind
@@ -161,7 +170,11 @@ rebuilt from the round-3 plan's step-2 spec, which stands:
 - Retrieval: observations are ranked and reranked with turns and facts; a
   matched observation renders as its own text, marked `(summary)`; a matched
   fact still brings in its source turns as today. Same-date facts ordered by
-  key, not text (round 3's text order existed only for the harness cache).
+  text, key as tiebreak (as recovered commit `f9439efa`): keys are random
+  UUIDs assigned at ingest, so key order would make the prompt, and the
+  harness reply cache keyed on it, differ between two ingests of the same
+  facts; every arm would re-pay the ~$3 LME-S pass and draw fresh
+  observations. Text order is also an order a user can read.
 - Harness: `--observe`, replies cached on disk by content hash beside the
   consolidation cache.
 - **Arms:** (a) **preferred**: observation text; (b) observation text plus
@@ -274,7 +287,10 @@ more than a slow one.
 
 ## Tests that show it works
 
-- Step 1: observations carry kind `"observation"`, real fact keys in
+- Step 1: the recovered `tests/test_observations.py` passes unchanged on
+  main, plus: two ingests of the same facts (different keys) render the same
+  observation prompt and the same harness cache key; same-date facts with
+  equal text fall back to key order. Observations carry kind `"observation"`, real fact keys in
   `derived_from`, no thread, latest source date, same agent; facts and turns
   byte-identical after; another agent's facts never reach the prompt;
   unchanged facts make no call and no write; changed facts replace exactly the
@@ -331,3 +347,10 @@ One preferred arm per step, a stricter rule for a second arm, no third; the
 delivery says target gains were selected on the same questions (temperature 0
 makes the full-run redraw close to a repeat). The Hindsight table shows popoto
 with and without the inference prompt.
+
+## Revision 2 (critique)
+
+Step 1 recovers round 3's observation code from `refs/pull/872/head` (revert
+of `7a4767a4`'s code hunks) instead of rebuilding it. Same-date facts stay in
+text order with key as tiebreak, so the prompt and its cache key do not depend
+on random ingest keys; a test pins it.
