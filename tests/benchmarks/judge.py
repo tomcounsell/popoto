@@ -149,10 +149,31 @@ what the memories show about them.
 - Answer concisely. Say you do not have the information only if no memory is \
 relevant to the question."""
 
+#: The reference prompt with inference allowed (plan
+#: memory_hill_climb_round4_2026_12, step 4). Harness, not popoto. Written from
+#: one failure class in judged runs: the answer model declining to infer when
+#: the memories plus general knowledge settle it (a city named but "the
+#: memories don't say which state"; traits shown but "no memory states" the
+#: likely choice). Two lines differ from ``reference``: facts about the people
+#: come from the memories, general knowledge may interpret them; and a "what
+#: is likely" question gets the likeliest answer, marked as a guess.
+INFERENCE_ANSWER_PROMPT = ANSWER_GENERATION_PROMPT.replace(
+    "- Use only the memories as your source of facts.\n",
+    "- Take facts about the people and events only from the memories. You may "
+    "use general knowledge to interpret them (where a named place is, what a "
+    "job or condition usually involves).\n",
+).replace(
+    "what the memories show about them.\n",
+    "what the memories show about them. When the question asks what is likely "
+    "or possible, give the likeliest answer the memories support and say it "
+    "is a guess, rather than saying you do not know.\n",
+)
+
 #: Selectable answer prompts (``run_external.py --answer-prompt``).
 ANSWER_PROMPTS = {
     "reference": ANSWER_GENERATION_PROMPT,
     "minimal": MINIMAL_ANSWER_PROMPT,
+    "inference": INFERENCE_ANSWER_PROMPT,
 }
 
 

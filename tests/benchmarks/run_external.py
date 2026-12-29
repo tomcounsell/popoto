@@ -1326,13 +1326,15 @@ def main():
     )
     parser.add_argument(
         "--answer-prompt",
-        choices=("reference", "minimal"),
+        choices=tuple(judge_mod.ANSWER_PROMPTS),
         default="reference",
         help=(
             "Answer prompt for --judged (plan memory_hill_climb_2026_12, step "
             "2). 'reference' (default) tells the model how to use memory dates "
             "and speakers and to combine memories; 'minimal' is the original "
-            "#458 prompt. The judge prompt is the same for both."
+            "#458 prompt; 'inference' is 'reference' allowing general knowledge "
+            "to interpret memories and a marked guess for 'what is likely' "
+            "questions (round 4 step 4). The judge prompt is the same for all."
         ),
     )
     parser.add_argument(

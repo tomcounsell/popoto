@@ -480,3 +480,19 @@ def test_main_judge_workers_matches_serial(monkeypatch, tmp_path):
         }
         assert data["judged"]["n_judged"] >= 1
     assert out["1"] == out["3"]
+
+
+def test_inference_prompt_is_selectable_and_reference_is_unchanged():
+    # Round 4 step 4: a new key; the reference text (and so every earlier
+    # artifact's generation_prompt_sha256) stays as it was.
+    ref = judge_mod.ANSWER_PROMPTS["reference"]
+    inf = judge_mod.ANSWER_PROMPTS["inference"]
+    assert judge_mod.prompt_sha256(ref) == (
+        "cf9431913ff6076c663e68e6f9022ee869ca5998c33de1821079edf507725694"
+    )
+    assert "Use only the memories as your source of facts." in ref
+    assert "Use only the memories as your source of facts." not in inf
+    assert "say it is a guess" in inf
+    assert inf.count("{context}") == 1 and inf.count("{question}") == 1
+    ident = judge_mod.judge_identity("inference", "muse-ember-1.1")
+    assert ident["generation_prompt_sha256"] == judge_mod.prompt_sha256(inf)
