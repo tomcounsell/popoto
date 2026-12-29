@@ -3358,23 +3358,23 @@ operation rather than an index lookup followed by a fetch.</p>
 <p>The trade-off is that key field values become part of the storage key itself,
 so they cannot be changed after creation without deleting and recreating the instance.</p>
 <h4 id="popoto.fields.key_field_mixin--usage-examples">Usage Examples<a class="headerlink" href="#popoto.fields.key_field_mixin--usage-examples" title="Permanent link">&para;</a></h4>
-<div class="highlight"><pre><span></span><code>from popoto import Model
-from popoto.fields import KeyField, UniqueKeyField
-
-class Product(Model):
-    # Category enables filtering: Product.query.filter(category="electronics")
-    category = KeyField(type=str)
-    # SKU is unique within category, together they form the Redis key
-    sku = KeyField(type=str)
-    name = Field(type=str)
-
-# Stored at Redis key: "Product:electronics:ABC123"
-product = Product(category="electronics", sku="ABC123", name="Widget")
-product.save()
-
-# Efficient queries using key field indexes
-electronics = Product.query.filter(category="electronics")
-product = Product.query.get(category="electronics", sku="ABC123")
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>from popoto import Model
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>from popoto.fields import KeyField, UniqueKeyField
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>class Product(Model):
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    # Category enables filtering: Product.query.filter(category="electronics")
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    category = KeyField(type=str)
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    # SKU is unique within category, together they form the Redis key
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    sku = KeyField(type=str)
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    name = Field(type=str)
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a># Stored at Redis key: "Product:electronics:ABC123"
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>product = Product(category="electronics", sku="ABC123", name="Widget")
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>product.save()
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a># Efficient queries using key field indexes
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>electronics = Product.query.filter(category="electronics")
+<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>product = Product.query.get(category="electronics", sku="ABC123")
 </code></pre></div>
 <h4 id="popoto.fields.key_field_mixin--see-also">See Also<a class="headerlink" href="#popoto.fields.key_field_mixin--see-also" title="Permanent link">&para;</a></h4>
 <ul>
@@ -3429,9 +3429,9 @@ a second instance with identical key field values will overwrite the first.</p>
 <p><strong>Secondary Indexing</strong></p>
 <p>For each key field value, KeyFieldMixin maintains a Redis Set containing the
 Redis keys of all instances with that value. This enables efficient filtering:</p>
-<div class="highlight"><pre><span></span><code># Behind the scenes, this queries the Set at "$KeyF:Account:region:us-west"
-# which contains all Account redis keys where region="us-west"
-Account.query.filter(region="us-west")
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a># Behind the scenes, this queries the Set at "$KeyF:Account:region:us-west"
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a># which contains all Account redis keys where region="us-west"
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>Account.query.filter(region="us-west")
 </code></pre></div>
 <p>The Set-based indexing enables query patterns like exact match, __in (OR queries),
 __startswith, __endswith, and __isnull using Redis's native Set intersection.</p>

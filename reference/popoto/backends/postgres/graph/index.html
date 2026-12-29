@@ -3364,8 +3364,8 @@
 <code>$CoOcF:&lt;Model&gt;:&lt;field&gt;:&lt;src&gt;</code> -&gt; <code>{dst: weight}</code>, written by
 <code>LINK_WITH_PRUNE_LUA</code> / <code>STRENGTHEN_CLAMP_LUA</code> / <code>WEAKEN_ALL_LUA</code> and
 walked by <code>PROPAGATE_BFS_LUA</code>. Here each field has one companion table::</p>
-<div class="highlight"><pre><span></span><code>&lt;table&gt;__&lt;field&gt;__edge (src text, dst text, weight double precision,
-                        PRIMARY KEY (src, dst))
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>&lt;table&gt;__&lt;field&gt;__edge (src text, dst text, weight double precision,
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>                        PRIMARY KEY (src, dst))
 </code></pre></div>
 <p>with one row per directed edge -- the members of <code>src</code>'s sorted set. A
 symmetric field writes both directions, as the Lua writes both sets, so the

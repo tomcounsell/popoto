@@ -3328,15 +3328,15 @@ the old ones, never as edits. The provenance journal
 (:mod:<code>popoto.recipes.provenance_journal</code>) is the first consumer, but nothing
 here is journal-specific: any model that wants write-once semantics composes
 it::</p>
-<div class="highlight"><pre><span></span><code>class Ledger(AppendOnlyMixin, Model):
-    entry_id = AutoKeyField()
-    amount = FloatField()
-
-e = Ledger(amount=1.0).save()
-e.amount = 2.0
-e.save()          # AppendOnlyViolation
-e.delete()        # AppendOnlyViolation
-Ledger.delete_all()  # AppendOnlyViolation (routes through instance.delete)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>class Ledger(AppendOnlyMixin, Model):
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    entry_id = AutoKeyField()
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    amount = FloatField()
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>e = Ledger(amount=1.0).save()
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>e.amount = 2.0
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>e.save()          # AppendOnlyViolation
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>e.delete()        # AppendOnlyViolation
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>Ledger.delete_all()  # AppendOnlyViolation (routes through instance.delete)
 </code></pre></div>
 <h4 id="popoto.fields.append_only--what-the-guard-actually-checks">What the guard actually checks<a class="headerlink" href="#popoto.fields.append_only--what-the-guard-actually-checks" title="Permanent link">&para;</a></h4>
 <p><code>EXISTS</code> on <code>self.db_key.redis_key</code>, read from <code>POPOTO_REDIS_DB</code>
@@ -3443,8 +3443,8 @@ nonexistent hash.</p>
         <p>Model mixin enforcing write-once records and refusing deletes.</p>
 <p>Compose it ahead of <code>Model</code> (and ahead of any other save-gating mixin
 whose work should not run for a write that is going to be refused)::</p>
-<div class="highlight"><pre><span></span><code>class JournalEntry(AppendOnlyMixin, NeverRecordMixin, Model):
-    ...
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>class JournalEntry(AppendOnlyMixin, NeverRecordMixin, Model):
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    ...
 </code></pre></div>
 
 

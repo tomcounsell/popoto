@@ -3484,33 +3484,32 @@ the agent believed last Tuesday.</p>
 <p>This module is the substrate that fixes that. Every capture is an immutable
 :class:<code>JournalEntry</code>; every correction is a <em>new</em> entry pointing at the one it
 corrects. Membership in the live belief set comes from the validity indexes
-(#580), not from a chain walk, so <code>JournalEntry.query.filter(
-validity__current=True)</code> is the working set and superseded entries stay fully
+(#580), not from a chain walk, so <code>JournalEntry.query.filter( validity__current=True)</code> is the working set and superseded entries stay fully
 readable by key and by <code>validity__as_of=&lt;earlier&gt;</code>.</p>
 <p>::</p>
-<div class="highlight"><pre><span></span><code>from popoto.recipes import ProvenanceJournal, JournalEntry
-
-first = ProvenanceJournal.append(
-    agent_id="agent-1",
-    speaker="tom",
-    turn_id="t-41",
-    verbatim="the launch slipped to the 30th",
-    statement="Launch date is the 30th",
-    subjects=["launch"],
-).entry
-
-ProvenanceJournal.supersede(
-    first,
-    agent_id="agent-1",
-    speaker="tom",
-    turn_id="t-43",
-    verbatim="actually the 30th is wrong, it's the 27th",
-    statement="Launch date is the 27th",
-)
-
-JournalEntry.query.filter(validity__current=True)  # the correction only
-ProvenanceJournal.annotations_for(first)           # the correction, again
-ProvenanceJournal.chain(first)                     # [first, correction]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>from popoto.recipes import ProvenanceJournal, JournalEntry
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>first = ProvenanceJournal.append(
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    agent_id="agent-1",
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    speaker="tom",
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    turn_id="t-41",
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    verbatim="the launch slipped to the 30th",
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    statement="Launch date is the 30th",
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    subjects=["launch"],
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>).entry
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>ProvenanceJournal.supersede(
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    first,
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    agent_id="agent-1",
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    speaker="tom",
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>    turn_id="t-43",
+<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>    verbatim="actually the 30th is wrong, it's the 27th",
+<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>    statement="Launch date is the 27th",
+<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>)
+<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>
+<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>JournalEntry.query.filter(validity__current=True)  # the correction only
+<a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a>ProvenanceJournal.annotations_for(first)           # the correction, again
+<a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a>ProvenanceJournal.chain(first)                     # [first, correction]
 </code></pre></div>
 <h4 id="popoto.recipes.provenance_journal--field-choices-and-why">Field choices and why<a class="headerlink" href="#popoto.recipes.provenance_journal--field-choices-and-why" title="Permanent link">&para;</a></h4>
 <p><code>entry_id</code> (AutoKeyField)
@@ -3910,8 +3909,8 @@ directly -- the façade owns the pre-flight validation and the
 one-transaction annotate-and-close sequence, and is the documented seam a
 future refactor stays behind.</p>
 <p>Example::</p>
-<div class="highlight"><pre><span></span><code>JournalEntry.query.filter(turn_id="t-41")
-JournalEntry.query.filter(kind="retract", validity__current=True)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>JournalEntry.query.filter(turn_id="t-41")
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>JournalEntry.query.filter(kind="retract", validity__current=True)
 </code></pre></div>
 
 
@@ -4470,11 +4469,11 @@ nothing -- see the module docstring.</p>
 vocabulary list cannot: without <code>targetless</code>/<code>closing</code> a new kind
 would be permanently target-required and permanently inert for
 membership::</p>
-<div class="highlight"><pre><span></span><code>JournalEntry.register_kind("consolidate", closing=True)
-ProvenanceJournal.append(
-    agent_id="a1", kind="consolidate", target=old,
-    statement="folded into the canonical claim",
-)  # closes old's interval, exactly like a supersede
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>JournalEntry.register_kind("consolidate", closing=True)
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>ProvenanceJournal.append(
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    agent_id="a1", kind="consolidate", target=old,
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    statement="folded into the canonical claim",
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>)  # closes old's interval, exactly like a supersede
 </code></pre></div>
 <p>The example says <code>consolidate</code>, not <code>merge</code>, because the registry
 below is process-global and kind names are reserved by whichever module

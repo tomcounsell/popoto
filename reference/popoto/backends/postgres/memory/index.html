@@ -3428,9 +3428,9 @@ filters or orders by one alone (the composite arms scan the model's rows).</p>
 <h4 id="popoto.backends.postgres.memory--the-decay-expression-the-decay_score_lua-oracle">The decay expression (the <code>DECAY_SCORE_LUA</code> oracle)<a class="headerlink" href="#popoto.backends.postgres.memory--the-decay-expression-the-decay_score_lua-oracle" title="Permanent link">&para;</a></h4>
 <p>Operation for operation, in <code>double precision</code>, so the platform <code>pow</code>
 behind <code>power()</code> gives the Lua's bits::</p>
-<div class="highlight"><pre><span></span><code>e  = greatest((now - f) / 86400, 0.01)
-s  = sign(b) * |b| * e ^ -rate
-s *= greatest(e, 1) ^ -(rate * 2 ^ (s2 * (c0 - c)) - rate)   -- modulation
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>e  = greatest((now - f) / 86400, 0.01)
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>s  = sign(b) * |b| * e ^ -rate
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>s *= greatest(e, 1) ^ -(rate * 2 ^ (s2 * (c0 - c)) - rate)   -- modulation
 </code></pre></div>
 <p>where <code>b</code> is the base-score column (<code>1.0</code> when unset, missing, <code>NULL</code>
 or not numeric, as the script's <code>HGET</code> + <code>cmsgpack</code> rule gives) and
@@ -5162,8 +5162,7 @@ the member's score. A record that no longer exists is left alone
     <div class="doc doc-contents ">
 
         <p><code>CAPPED_BAYESIAN_UPDATE_LUA</code> as one <code>UPDATE … RETURNING</code>.</p>
-<p><code>n_eff = min(n + 1, cap)</code>; <code>c' = clamp01(c + (signal - c) /
-(n_eff + 1))</code>; one more corroboration when <code>signal &gt;= 0.5</code>, else a
+<p><code>n_eff = min(n + 1, cap)</code>; <code>c' = clamp01(c + (signal - c) / (n_eff + 1))</code>; one more corroboration when <code>signal &gt;= 0.5</code>, else a
 contradiction. Returns the new state (<code>confidence</code> rounded through
 <code>%.14g</code>, as the script's reply is), or <code>None</code> when the record does
 not exist -- the script's <code>EXISTS</code> guard.</p>

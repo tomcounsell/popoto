@@ -3260,9 +3260,9 @@ makes <code>ContextAssembler(retrieval_mode='auto')</code> resolve to the
 <p><code>DefaultMemory</code> is the shipped answer: import it and you get the
 benchmarked configuration -- query-sensitive lexical retrieval, decay,
 confidence, and an association graph -- with no schema authoring::</p>
-<div class="highlight"><pre><span></span><code>from popoto.recipes import DefaultMemory, SubconsciousMemory
-
-sm = SubconsciousMemory(agent_id="agent-1")
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>from popoto.recipes import DefaultMemory, SubconsciousMemory
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>sm = SubconsciousMemory(agent_id="agent-1")
 </code></pre></div>
 <p>Field choices and why:</p>
 <p><code>memory_id</code> (AutoKeyField)
@@ -3341,8 +3341,8 @@ its own (see the <code>Defaults</code> docstring for the convention).</p>
 <p>Escape hatch: <code>DefaultMemory</code> is a single shared class, so every
 importer writes into the <code>DefaultMemory:*</code> keyspace. Applications that
 need their own keyspace (or extra fields) subclass it::</p>
-<div class="highlight"><pre><span></span><code>class ProjectMemory(DefaultMemory):
-    pass  # keys become ProjectMemory:*
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>class ProjectMemory(DefaultMemory):
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>    pass  # keys become ProjectMemory:*
 </code></pre></div>
 
 
@@ -3388,8 +3388,7 @@ in <code>status()</code>, the MCP <code>memory_status</code> tool, and <code>pop
 eviction, not records deleted. It is incremented by <code>excess</code> before the
 delete loop runs, and the loop can legitimately delete fewer (the saving
 record's own key is skipped, a missing hash is routed to an orphan purge,
-and a mid-loop error aborts). The invariant is <code>counter &gt;= records actually
-deleted</code>, with equality on the clean path.</p>
+and a mid-loop error aborts). The invariant is <code>counter &gt;= records actually deleted</code>, with equality on the clean path.</p>
 
     </div>
 
@@ -3419,15 +3418,15 @@ deleted</code>, with equality on the clean path.</p>
 <code>ContextAssembler(retrieval_mode='auto')</code> resolves to <code>"lexical"</code>
 over this model, so query cues actually rank results.</p>
 <p>Example::</p>
-<div class="highlight"><pre><span></span><code>from popoto.recipes import DefaultMemory
-
-DefaultMemory(
-    agent_id="agent-1",
-    content="Deploy uses blue-green with automatic rollback",
-    importance=0.9,
-).save()
-
-results = DefaultMemory.query.filter(agent_id="agent-1").top_by_decay(n=5)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>from popoto.recipes import DefaultMemory
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>DefaultMemory(
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    agent_id="agent-1",
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    content="Deploy uses blue-green with automatic rollback",
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    importance=0.9,
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>).save()
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>results = DefaultMemory.query.filter(agent_id="agent-1").top_by_decay(n=5)
 </code></pre></div>
 
 

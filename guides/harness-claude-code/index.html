@@ -3504,8 +3504,7 @@ checkout: <code>pip install -e '.[mcp]'</code>. Hooks work on a bare
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s1">'popoto[mcp]'</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>popoto-memory<span class="w"> </span>doctor
 </code></pre></div>
-<p><code>doctor</code> must print <code>redis reachable</code> and <code>retrieval lexical
-(query-sensitive)</code> before you go further. If Redis is not running:</p>
+<p><code>doctor</code> must print <code>redis reachable</code> and <code>retrieval lexical (query-sensitive)</code> before you go further. If Redis is not running:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>redis-server<span class="w">        </span><span class="c1"># or: valkey-server</span>
 </code></pre></div>
 <p>On a PostgreSQL 18+ server instead, export <code>POPOTO_BACKEND=postgres</code> and

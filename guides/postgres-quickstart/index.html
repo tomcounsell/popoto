@@ -3499,8 +3499,7 @@ no Redis commands.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s1">'popoto[postgres]'</span>
 </code></pre></div>
 <p>The <code>postgres</code> extra adds <code>psycopg[binary,pool]</code>, <code>psycopg-pool</code>, <code>pgvector</code>,
-<code>numpy</code> (for <code>EmbeddingField</code>) and <code>greenlet</code> (for native async). <code>import
-popoto</code> never imports any of them. They load on the first use of a
+<code>numpy</code> (for <code>EmbeddingField</code>) and <code>greenlet</code> (for native async). <code>import popoto</code> never imports any of them. They load on the first use of a
 Postgres-bound model.</p>
 <h2 id="configure">Configure<a class="headerlink" href="#configure" title="Permanent link">&para;</a></h2>
 <p>Two variables are enough. Popoto reads its own variables and never a generic

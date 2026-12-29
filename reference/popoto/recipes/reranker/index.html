@@ -3233,8 +3233,7 @@
     <div class="doc doc-contents first">
 
         <p>Second-stage rerankers for :class:<code>~popoto.recipes.context_assembler.ContextAssembler</code>.</p>
-<p>A reranker is any <code>callable(query: str, texts: list[str]) -&gt; sequence of
-float</code>. First-stage retrieval (BM25, vectors, graph, fused by RRF) is cheap
+<p>A reranker is any <code>callable(query: str, texts: list[str]) -&gt; sequence of float</code>. First-stage retrieval (BM25, vectors, graph, fused by RRF) is cheap
 and recall-oriented; a cross-encoder reads the query and each candidate
 together and orders them by relevance, so a record that matches the question's
 meaning but not its words can enter a fixed context budget.</p>

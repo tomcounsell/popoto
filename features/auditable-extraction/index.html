@@ -3688,8 +3688,7 @@ decision-log row already describing it.</p>
 </blockquote>
 <p>Concretely: <code>firewall_drop</code> / <code>reject</code> / <code>withhold</code> have no downstream side
 effect, so their one write is directly terminal. <code>accept</code> is the only
-two-phase path — the <code>pending</code> row is committed first, <code>ProvenanceJournal
-.append()</code> is called second, and the <em>same</em> row is then transitioned to
+two-phase path — the <code>pending</code> row is committed first, <code>ProvenanceJournal .append()</code> is called second, and the <em>same</em> row is then transitioned to
 exactly one terminal state based on what <code>append()</code> did:</p>
 <table>
 <thead>

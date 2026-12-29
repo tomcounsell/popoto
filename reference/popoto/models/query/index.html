@@ -4182,17 +4182,17 @@ a unified, intuitive interface.</p>
 </li>
 </ol>
 <h4 id="popoto.models.query--usage-examples">Usage Examples:<a class="headerlink" href="#popoto.models.query--usage-examples" title="Permanent link">&para;</a></h4>
-<div class="highlight"><pre><span></span><code># Get a single object by key fields
-user = User.query.get(username="alice")
-
-# Filter with multiple criteria
-products = Product.query.filter(category="electronics", price__lte=100.0)
-
-# Count without loading objects
-count = Order.query.count(status="pending")
-
-# Retrieve specific fields only (projection)
-names = User.query.filter(active=True, values=("name", "email"))
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a># Get a single object by key fields
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>user = User.query.get(username="alice")
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a># Filter with multiple criteria
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>products = Product.query.filter(category="electronics", price__lte=100.0)
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a># Count without loading objects
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>count = Order.query.count(status="pending")
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a># Retrieve specific fields only (projection)
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>names = User.query.filter(active=True, values=("name", "email"))
 </code></pre></div>
 <h4 id="popoto.models.query--see-also">See Also:<a class="headerlink" href="#popoto.models.query--see-also" title="Permanent link">&para;</a></h4>
 <ul>
@@ -12444,14 +12444,14 @@ without modifying the Query class.</p>
 <h5 id="popoto.models.query.Query--chainable-query-api">Chainable Query API:<a class="headerlink" href="#popoto.models.query.Query--chainable-query-api" title="Permanent link">&para;</a></h5>
 <p>In addition to the original kwargs-based API, Query now supports a fluent
 chainable interface via QueryBuilder:</p>
-<div class="highlight"><pre><span></span><code># Original API (still fully supported)
-results = Model.query.filter(status="active", limit=10, order_by="name")
-
-# Chainable API
-results = Model.query.filter(status="active").order_by("name").limit(10).all()
-
-# Chain multiple filters
-results = Model.query.filter(status="active").filter(type="premium").all()
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a># Original API (still fully supported)
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>results = Model.query.filter(status="active", limit=10, order_by="name")
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a># Chainable API
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>results = Model.query.filter(status="active").order_by("name").limit(10).all()
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a># Chain multiple filters
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>results = Model.query.filter(status="active").filter(type="premium").all()
 </code></pre></div>
 <p>The filter() method returns a QueryBuilder when no limit/order_by/values kwargs
 are provided, enabling chaining. The QueryBuilder is also iterable for backward
@@ -20013,8 +20013,7 @@ as its own statement (docs/features/postgres-backend.md).</p>
             <td>
               <div class="doc-md-description">
                 <p>The query. It is tokenized for the BM25 arm (the
-model's <code>BM25Field</code>) and embedded, with <code>input_type=
-"query"</code>, for the vector arm (its <code>EmbeddingField</code>); an arm
+model's <code>BM25Field</code>) and embedded, with <code>input_type= "query"</code>, for the vector arm (its <code>EmbeddingField</code>); an arm
 whose field is missing, or whose query is empty or fails to
 embed, is left out.</p>
               </div>

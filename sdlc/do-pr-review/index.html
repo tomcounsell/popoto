@@ -3346,8 +3346,7 @@ repo — on any path, including the plan file.</strong></p>
 <p><strong>Status as of 2026-09-16: this is the declared contract, not yet the enforced
 behavior.</strong> The mechanism that would make it automatic lives outside this
 repository and has not landed: <code>~/.claude/skills/do-pr-review/sub-skills/post-review.md</code>
-§ 2.5 still runs <code>git commit -m "docs(#N): sync plan checkboxes with review
-verdict"</code> unconditionally (line 221, its "commit-then-post-review ordering —
+§ 2.5 still runs <code>git commit -m "docs(#N): sync plan checkboxes with review verdict"</code> unconditionally (line 221, its "commit-then-post-review ordering —
 non-negotiable" rationale intact), and <code>~/.claude/skills/do-docs/SKILL.md</code> has
 no step that reads a <code>PLAN_CHECKBOX_SYNC</code> marker. Until both land, an operator
 running <code>/do-pr-review</code> in this repo must manually skip the generic

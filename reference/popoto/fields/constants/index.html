@@ -3336,8 +3336,8 @@
 
         <p>Central registry of tunable behavioral constants (Category 1).</p>
 <p>Override any constant before model definition or at runtime::</p>
-<div class="highlight"><pre><span></span><code>from popoto.fields.constants import Defaults
-Defaults.DECAY_RATE = 0.3
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>from popoto.fields.constants import Defaults
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>Defaults.DECAY_RATE = 0.3
 </code></pre></div>
 <p>Constants are grouped by the primitive that owns them. Primitives
 read from <code>Defaults</code> at import time (module-level aliases) or at

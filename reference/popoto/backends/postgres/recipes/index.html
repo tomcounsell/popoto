@@ -3250,16 +3250,12 @@ adapter        Postgres
                row. Redis's <code>OBJECT IDLETIME</code> also resets on an unconfirmed
                read (any <code>HGETALL</code>) -- a documented divergence.
 <code>sorted</code>     <code>count</code> / <code>members</code> / <code>score</code> on a sorted field: the
-               partition's rows with a value, ordered by <code>(value, _pk COLLATE
-               "C")</code> -- the sorted set's <code>(score, member)</code> order --
+               partition's rows with a value, ordered by <code>(value, _pk COLLATE "C")</code> -- the sorted set's <code>(score, member)</code> order --
                <code>ZRANGE</code>'s inclusive and negative ranks included.
 <code>_counter</code>   <code>counters.increment</code> / <code>read</code> on one engine table,
-               <code>popoto_counter (key, value)</code>: <code>INSERT … ON CONFLICT DO
-               UPDATE … RETURNING</code> is <code>INCRBY</code>.
-<code>_tomb</code>      <code>TombstoneStore</code>: <code>popoto_tombstone (model, member, entry,
-               ts)</code>, the data hash and recency index as one row per member.
-<code>_tombprior</code> <code>TombstonePriorStore</code>: <code>popoto_tombstone_prior (model,
-               digest, burials, ts)</code> and <code>popoto_tombstone_stats</code>.
+               <code>popoto_counter (key, value)</code>: <code>INSERT … ON CONFLICT DO UPDATE … RETURNING</code> is <code>INCRBY</code>.
+<code>_tomb</code>      <code>TombstoneStore</code>: <code>popoto_tombstone (model, member, entry, ts)</code>, the data hash and recency index as one row per member.
+<code>_tombprior</code> <code>TombstonePriorStore</code>: <code>popoto_tombstone_prior (model, digest, burials, ts)</code> and <code>popoto_tombstone_stats</code>.
 <code>_qq</code>        the question queue: <code>deliver</code> (<code>_DELIVER_LUA</code>), <code>claim</code>
                (<code>_CLAIM_LUA</code>), <code>lock</code> / <code>release</code> (the propose lock's
                <code>SET NX PX</code> and <code>_RELEASE_LUA</code>) over the candidate table,

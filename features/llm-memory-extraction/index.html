@@ -3838,8 +3838,7 @@ what was considered.</p>
 <p><code>SubconsciousMemory</code>'s <code>auditable_extraction=</code> constructor argument opts
 into a different pipeline: deterministic candidate enumeration, one
 enum-only LLM verdict per candidate, and a per-candidate decision log where
-every candidate ends in exactly one of <code>firewall_drop | accept | reject |
-withhold</code>. It's a separate opt-in path, not a fourth provider — it replaces
+every candidate ends in exactly one of <code>firewall_drop | accept | reject | withhold</code>. It's a separate opt-in path, not a fourth provider — it replaces
 the provider abstraction above with its own candidate/verdict/decision-log
 stages, is off by default, and leaves every provider on this page and the
 default <code>SubconsciousMemory</code> behavior untouched.</p>

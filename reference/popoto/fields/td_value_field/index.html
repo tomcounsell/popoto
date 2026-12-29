@@ -3244,7 +3244,7 @@ model hash exactly as :class:<code>~popoto.fields.shortcuts.DecimalField</code> 
 adds one operation the ordinary save path cannot express: an atomic
 read-modify-write of that single hash field under the temporal-difference
 rule</p>
-<div class="highlight"><pre><span></span><code>Q(s,a) &lt;- Q(s,a) + alpha * [r + gamma * max Q(s',a') - Q(s,a)]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>Q(s,a) &lt;- Q(s,a) + alpha * [r + gamma * max Q(s',a') - Q(s,a)]
 </code></pre></div>
 <p>The read and the write happen inside one Lua script, so concurrent updates to
 the same instance serialize at the server rather than racing through a

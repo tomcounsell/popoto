@@ -3857,8 +3857,7 @@ annotation and close the target's interval in the same transaction — and
 differ only in semantics: a supersession replaces a claim with a better one,
 a retraction withdraws it with no replacement.</p>
 <h3 id="the-extension-seam-register_kind-and-the-reader-rule">The extension seam: <code>register_kind</code>, and the reader rule<a class="headerlink" href="#the-extension-seam-register_kind-and-the-reader-rule" title="Permanent link">&para;</a></h3>
-<p>The core vocabulary — <code>Defaults.JOURNAL_KINDS = ("assert", "confirm",
-"supersede", "retract")</code> — is a frozen tuple, not a tunable: changing it would
+<p>The core vocabulary — <code>Defaults.JOURNAL_KINDS = ("assert", "confirm", "supersede", "retract")</code> — is a frozen tuple, not a tunable: changing it would
 reclassify already-stored entries. Downstream modules that need more kinds (a
 merge/equivalence kind, a queue-able kind, an exposure kind) register them
 instead:</p>
@@ -3990,8 +3989,7 @@ API.</p>
 </tr>
 </tbody>
 </table>
-<p>Every mutating method returns an <code>AnnotationResult(entry, target_closed,
-coupling_enabled, pipeline, close_index)</code> — a typed result readable without
+<p>Every mutating method returns an <code>AnnotationResult(entry, target_closed, coupling_enabled, pipeline, close_index)</code> — a typed result readable without
 touching Redis, so a caller never has to issue a read just to find out whether
 an annotation actually changed membership.</p>
 <p><code>target_closed</code> is <code>Optional[bool]</code>, and which of the three values you get
@@ -4023,8 +4021,7 @@ caller's pipeline. It is <code>None</code> whenever no close was queued — alwa
 the journal-owned path, where the pipeline has already executed and
 <code>target_closed</code> carries the answer directly.</p>
 <p>Open the pipeline with <code>popoto.batch()</code> (#630). It returns the shared
-connection's transactional pipeline — the same object <code>popoto.get_redis()
-.pipeline()</code> returns, so a pipeline built directly off the client is still
+connection's transactional pipeline — the same object <code>popoto.get_redis() .pipeline()</code> returns, so a pipeline built directly off the client is still
 accepted here — but <code>batch()</code> is the spelling that survives the move of the
 Redis client behind the field layer, and the raw-client spelling is deprecated
 for that reason. <code>batch(transaction=False)</code> opens a non-transactional batch,
@@ -4041,8 +4038,7 @@ docstrings on each method for the exact raise conditions.</p>
 <code>MULTI</code>/<code>EXEC</code> (on Postgres, one transaction that does roll back; see
 <a href="#on-postgres">On Postgres</a>): the annotation's <code>save()</code>, and the interval close. Both are
 queued by one call —
-<code>SupersessionProtocol.save_and_invalidate(entry, closes=&lt;the target instance&gt;,
-at=&lt;instant&gt;, pipeline=&lt;the shared pipe&gt;)</code> — which is the supported combined
+<code>SupersessionProtocol.save_and_invalidate(entry, closes=&lt;the target instance&gt;, at=&lt;instant&gt;, pipeline=&lt;the shared pipe&gt;)</code> — which is the supported combined
 entry point and is what this path uses (#606).</p>
 <p>That path needs an <em>explicit</em> incumbent: the annotation target is named by the
 caller and validated by the pre-flight, not resolved through an identity
@@ -4224,8 +4220,7 @@ unaffected — but they do <strong>not</strong> close the target's validity inte
 Membership degrades to "everything ever appended," which is the same
 behavior the journal would have with no validity coupling at all. The
 degraded mode is observable without reading Redis:
-<code>AnnotationResult.target_closed</code> is <code>False</code> and <code>AnnotationResult
-.coupling_enabled</code> is <code>False</code>. The first uncoupled <code>supersede</code>/<code>retract</code> call
+<code>AnnotationResult.target_closed</code> is <code>False</code> and <code>AnnotationResult .coupling_enabled</code> is <code>False</code>. The first uncoupled <code>supersede</code>/<code>retract</code> call
 in a process also logs a warn-once message.</p>
 <h2 id="growth-and-the-hard_delete-retention-seam">Growth and the <code>hard_delete</code> retention seam<a class="headerlink" href="#growth-and-the-hard_delete-retention-seam" title="Permanent link">&para;</a></h2>
 <p>Append-only plus never-delete means the keyspace only grows — this is a

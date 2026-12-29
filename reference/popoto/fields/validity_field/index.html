@@ -3669,12 +3669,12 @@ is superseded, while keeping it fully queryable in historical mode.</p>
   anywhere.</li>
 </ul>
 <p>Index Structure (plan D1) — six Redis keys per model/field::</p>
-<div class="highlight"><pre><span></span><code>$ValidityF:Model:field:valid_from      ZSET   member -&gt; valid-from epoch
-$ValidityF:Model:field:invalid_at      ZSET   member -&gt; close epoch, +inf = open
-$ValidityF:Model:field:ingested_at     ZSET   member -&gt; ingest epoch
-$ValidityF:Model:field:chain:fwd       HASH   old redis_key -&gt; superseding key
-$ValidityF:Model:field:chain:rev       HASH   new redis_key -&gt; superseded key
-$ValidityF:Model:field:open:{digest}   STRING identity digest -&gt; open record
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>$ValidityF:Model:field:valid_from      ZSET   member -&gt; valid-from epoch
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>$ValidityF:Model:field:invalid_at      ZSET   member -&gt; close epoch, +inf = open
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>$ValidityF:Model:field:ingested_at     ZSET   member -&gt; ingest epoch
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>$ValidityF:Model:field:chain:fwd       HASH   old redis_key -&gt; superseding key
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>$ValidityF:Model:field:chain:rev       HASH   new redis_key -&gt; superseded key
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>$ValidityF:Model:field:open:{digest}   STRING identity digest -&gt; open record
 </code></pre></div>
 <p>(The <code>$ValidityF</code> prefix is auto-derived by the <code>FieldBase</code> metaclass from
 the class name <code>ValidityField</code>.)</p>
@@ -3940,9 +3940,9 @@ silently to <code>ZADD NX</code>.</p>
 
         <p>Bitemporal validity interval for each record of a model.</p>
 <p>Declared as a plain field::</p>
-<div class="highlight"><pre><span></span><code>class Fact(Model):
-    fact_id = KeyField()
-    validity = ValidityField()
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>class Fact(Model):
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    fact_id = KeyField()
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    validity = ValidityField()
 </code></pre></div>
 <p>The stored field value is the record's valid-from epoch (a <code>float</code>); the
 interval state itself lives in the six derived Redis keys documented in the
@@ -6658,8 +6658,7 @@ the pointer would leave the next supersession on that identity closing
 nothing and writing no chain link, while still repointing the pointer
 at the newcomer -- orphaning the incumbent open forever. Gating is
 subtractive (see :meth:<code>resolve_valid_keys</code>), so that orphan stays
-fully retrievable: the same silent resurrection <code>roundtrip_policy =
-"carry"</code> exists to prevent, deferred by one supersession.</p>
+fully retrievable: the same silent resurrection <code>roundtrip_policy = "carry"</code> exists to prevent, deferred by one supersession.</p>
 <p>Capturing the pointers costs a <code>SCAN</code> of <code>{prefix}:open:*</code> per
 record (see :meth:<code>find_open_pointers_for_member</code>) because the digest
 is opaque and there is no record -&gt; digest reverse lookup. Export is

@@ -3533,12 +3533,12 @@ potentially orphaning references. This exception prevents accidental
 identity changes.</p>
 <p>To intentionally migrate a key, use <code>save(migrate_key=True)</code>.</p>
 <p>Example::</p>
-<div class="highlight"><pre><span></span><code>instance = MyModel.query.get(name="old_name")
-instance.name = "new_name"
-instance.save()  # Raises KeyMutationError
-
-# Intentional migration:
-instance.save(migrate_key=True)  # Succeeds
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>instance = MyModel.query.get(name="old_name")
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>instance.name = "new_name"
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>instance.save()  # Raises KeyMutationError
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a># Intentional migration:
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>instance.save(migrate_key=True)  # Succeeds
 </code></pre></div>
 
 
@@ -3643,11 +3643,11 @@ than failure:</p>
 </li>
 </ol>
 <p>Repair path — assigning a value clears the quarantine::</p>
-<div class="highlight"><pre><span></span><code>obj = MyModel.query.get(name="Alice")
-obj._corrupt_fields          # {'bio': b'$IndexF:MyModel:status:active'}
-obj.save()                   # raises CorruptFieldError
-obj.bio = "recovered text"   # clears the quarantine
-obj.save()                   # succeeds; the row is clean
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>obj = MyModel.query.get(name="Alice")
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>obj._corrupt_fields          # {'bio': b'$IndexF:MyModel:status:active'}
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>obj.save()                   # raises CorruptFieldError
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>obj.bio = "recovered text"   # clears the quarantine
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>obj.save()                   # succeeds; the row is clean
 </code></pre></div>
 <p>Set <code>POPOTO_DECODE_QUARANTINE_DISABLE=1</code> to restore the pre-#573 reader,
 which raises the underlying decode exception for every corrupt field.</p>

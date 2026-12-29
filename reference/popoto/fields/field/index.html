@@ -3666,13 +3666,13 @@ key-based lookups and range queries by mixing SortedFieldMixin with KeyFieldMixi
 extension points for specialized fields to maintain secondary indexes or apply
 custom serialization without modifying core model save/delete logic.</p>
 <h4 id="popoto.fields.field--example">Example:<a class="headerlink" href="#popoto.fields.field--example" title="Permanent link">&para;</a></h4>
-<div class="highlight"><pre><span></span><code>from popoto import Model, Field
-from popoto.fields.shortcuts import KeyField, SortedField
-
-class Product(Model):
-    sku = KeyField()           # Part of Redis key, enables exact-match queries
-    name = Field(type=str)     # Basic string field
-    price = SortedField()      # Enables range queries like price__lte=9.99
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>from popoto import Model, Field
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>from popoto.fields.shortcuts import KeyField, SortedField
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>class Product(Model):
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    sku = KeyField()           # Part of Redis key, enables exact-match queries
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    name = Field(type=str)     # Basic string field
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    price = SortedField()      # Enables range queries like price__lte=9.99
 </code></pre></div>
 <h4 id="popoto.fields.field--see-also">See Also:<a class="headerlink" href="#popoto.fields.field--see-also" title="Permanent link">&para;</a></h4>
 <ul>

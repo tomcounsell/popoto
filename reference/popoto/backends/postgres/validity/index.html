@@ -3404,8 +3404,7 @@
     <div class="doc doc-contents first">
 
         <p>Validity intervals and supersession on Postgres (#759 M3; plan §2 group D).</p>
-<p>This module is the Postgres half of :class:<code>~popoto.fields.validity_field.
-ValidityField</code> and :class:<code>~popoto.fields.supersession.SupersessionProtocol</code>:
+<p>This module is the Postgres half of :class:<code>~popoto.fields.validity_field. ValidityField</code> and :class:<code>~popoto.fields.supersession.SupersessionProtocol</code>:
 the interval columns, <code>supersede</code> (<code>SUPERSEDE_LUA</code> phase for phase),
 <code>chain</code> (<code>WITH RECURSIVE</code>), the open-claim pointers, the exclusion rule
 every retrieval gate applies, and the <code>field_call</code> adapters the field layer
@@ -3445,8 +3444,7 @@ column, which keeps the declared value as the Redis hash does:</p>
 </ul>
 <p><code>NULL</code> is "absent from that index". B-trees on the two gate columns serve
 <code>filter(validity__as_of=…)</code>; a supersede rewrites them only on close.</p>
-<p>The open-claim pointers are a companion table <code>&lt;table&gt;__&lt;f&gt;__open (digest
-text PRIMARY KEY, member text REFERENCES &lt;table&gt;(_pk) ON DELETE CASCADE)</code>
+<p>The open-claim pointers are a companion table <code>&lt;table&gt;__&lt;f&gt;__open (digest text PRIMARY KEY, member text REFERENCES &lt;table&gt;(_pk) ON DELETE CASCADE)</code>
 with an index on <code>member</code>, not the plan's partial <code>UNIQUE</code> on an identity
 column: a record can be the open claim of several identities at once, and an
 <code>invalidate</code> leaves the pointer naming the record it closed (the next
@@ -3462,8 +3460,7 @@ first -- Redis's single thread, per model and field -- and then locks the
 rows it reads <code>FOR UPDATE</code> in <code>_pk</code> order (<code>COLLATE "C"</code>). Two
 supersedes therefore never interleave: two pointer writers, two explicit
 writers, a pointer and an explicit writer, and the crossing chains that
-deadlocked the POC (#750 B1: <code>d1 -&gt; X</code> superseded by <code>Y</code> while <code>d2 -&gt;
-Y</code> is superseded by <code>X</code>) all run one after the other.</p>
+deadlocked the POC (#750 B1: <code>d1 -&gt; X</code> superseded by <code>Y</code> while <code>d2 -&gt; Y</code> is superseded by <code>X</code>) all run one after the other.</p>
 <p>That is the head of the backend's one lock order (plan §6, TD-2; M2b's
 :meth:<code>~popoto.backends.postgres.PostgresBackend._record_locked</code>): the
 <code>(model, field)</code> lock, then the record-key advisory locks in <code>_pk</code> byte
@@ -5590,8 +5587,7 @@ comparison with NaN is false), else <code>NOT</code> the exclusion rule.</p>
     <div class="doc doc-contents ">
 
         <p><code>as_of</code> as a range-read bound, refused as Redis refuses it: a NaN
-bound makes <code>ZRANGEBYSCORE</code>/<code>ZRANGESTORE</code> reply <code>min or max is not
-a float</code>, so the reads that are range reads on Redis (the filters, the
+bound makes <code>ZRANGEBYSCORE</code>/<code>ZRANGESTORE</code> reply <code>min or max is not a float</code>, so the reads that are range reads on Redis (the filters, the
 resolvers, the composite mask) raise <code>QueryException</code> with that text
 here -- the same text, a different class (M1's divergence (v)). The decay
 ranking's gate is a Lua comparison instead, and a NaN there excludes

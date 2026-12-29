@@ -3480,26 +3480,26 @@ has nothing establishing the sequencing. Running a second reconciler per agent
 re-opens both races and requires reintroducing an atomic membership claim plus
 per-claim-slot serialization.</p>
 <p>Example::</p>
-<div class="highlight"><pre><span></span><code>from popoto.recipes.provenance_journal import ProvenanceJournal
-from popoto.recipes.reconciliation import (
-    ClaimClass, representative_for, reconciliation_consumer,
-)
-from popoto.streams import StreamConsumer
-
-# Capture assigns claim_type before the entry's first and only save().
-ProvenanceJournal.append(
-    agent_id="a1",
-    statement="prefers morning meetings",
-    subjects=["dana"],
-    claim_type="preference",
-)
-
-# Production trigger: one consumer per agent, sequential.
-consumer = reconciliation_consumer(agent_id="a1", consumer_name="worker-1")
-
-# Downstream (M6/M7/M8) reads classes through the ORM.
-for claim_class in ClaimClass.query.filter(agent_id="a1"):
-    entry, uncertain = representative_for(claim_class.class_id)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>from popoto.recipes.provenance_journal import ProvenanceJournal
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>from popoto.recipes.reconciliation import (
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    ClaimClass, representative_for, reconciliation_consumer,
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>)
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>from popoto.streams import StreamConsumer
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a># Capture assigns claim_type before the entry's first and only save().
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>ProvenanceJournal.append(
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    agent_id="a1",
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    statement="prefers morning meetings",
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    subjects=["dana"],
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    claim_type="preference",
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>)
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a># Production trigger: one consumer per agent, sequential.
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>consumer = reconciliation_consumer(agent_id="a1", consumer_name="worker-1")
+<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>
+<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a># Downstream (M6/M7/M8) reads classes through the ORM.
+<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>for claim_class in ClaimClass.query.filter(agent_id="a1"):
+<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    entry, uncertain = representative_for(claim_class.class_id)
 </code></pre></div>
 
 

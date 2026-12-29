@@ -3510,8 +3510,7 @@
 
         <p>The write-side audit store for auditable extraction (M3).</p>
 <p>Every candidate the generator produces gets a row here, and every row ends
-in exactly one <strong>terminal</strong> state -- <code>firewall_drop | accept | reject |
-withhold</code> (issue #562). Extraction precision and recall become computable
+in exactly one <strong>terminal</strong> state -- <code>firewall_drop | accept | reject | withhold</code> (issue #562). Extraction precision and recall become computable
 offline from these rows alone: "audit by construction".</p>
 <p>Two properties carry the whole design, and both are structural rather than
 conventional -- neither depends on a caller remembering to do the right
@@ -3556,11 +3555,11 @@ it:</p>
 expires or alerts on them, and decision rows deliberately carry no TTL
 (a TTL would delete the audit evidence this module exists to keep). The
 operator recipe is:</p>
-<div class="highlight"><pre><span></span><code>log = DecisionLog()
-for row in log.list_pending("agent-7"):        # oldest-first
-    print(row.turn_id, row.candidate_id, row.written_at)
-# then re-invoke the auditable path for each stale (agent_id, turn_id);
-# assembly's identity probe reconciles it.
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>log = DecisionLog()
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>for row in log.list_pending("agent-7"):        # oldest-first
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    print(row.turn_id, row.candidate_id, row.written_at)
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a># then re-invoke the auditable path for each stale (agent_id, turn_id);
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a># assembly's identity probe reconciles it.
 </code></pre></div>
 <p>A periodic age-keyed sweep, an alert threshold and any dashboard over this
 log are M9 (#568) follow-ons, not v1. Detail rows ship <strong>unbounded</strong> on
@@ -4073,13 +4072,13 @@ commands and Lua only; on Postgres (when <code>DecisionRecord</code>'s backend i
 not Redis) each method is one SQL statement through the backend, with the
 same semantics, and no Redis command is issued.</p>
 <p>Example::</p>
-<div class="highlight"><pre><span></span><code>log = DecisionLog()
-log.write_terminal(
-    agent_id="agent-7",
-    candidate=candidate,
-    state=Verdict.FIREWALL_DROP,
-    reason_code=ReasonCode.PRE_LLM_CANDIDATE_BLOCK,
-)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>log = DecisionLog()
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>log.write_terminal(
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    agent_id="agent-7",
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    candidate=candidate,
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    state=Verdict.FIREWALL_DROP,
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    reason_code=ReasonCode.PRE_LLM_CANDIDATE_BLOCK,
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>)
 </code></pre></div>
 
 
@@ -7475,14 +7474,12 @@ appended to these and is never optional.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The M4 (#563) :class:<code>~popoto.extraction.
-resolution.Resolution</code> for this candidate, or <code>None</code> to
+                <p>The M4 (#563) :class:<code>~popoto.extraction. resolution.Resolution</code> for this candidate, or <code>None</code> to
 keep the pre-M4 behaviour byte-identical (the caller is
 responsible for the M4 kill switch: pass <code>None</code> rather
 than a degraded <code>Resolution</code> when
 <code>Defaults.M4_RESOLUTION_ENABLED</code> is False). When given,
-<code>journal.append()</code> is called with <code>statement=
-resolution.statement</code> and <code>at=resolution.valid_from</code>
+<code>journal.append()</code> is called with <code>statement= resolution.statement</code> and <code>at=resolution.valid_from</code>
 instead of the candidate's raw text, <code>speaker</code>/
 <code>captured_at</code> are backfilled from
 <code>resolution.context</code> when the caller did not supply
@@ -8840,8 +8837,7 @@ to.</p>
               <div class="doc-md-description">
                 <p>Anything callable as
 <code>provider(candidate, turn_text, context) -&gt; Resolution</code>, or
-an object exposing <code>resolve_references(candidate, turn_text,
-context)</code>. Defaults to
+an object exposing <code>resolve_references(candidate, turn_text, context)</code>. Defaults to
 :func:<code>popoto.extraction.resolution.resolve_references</code>. Same
 seam as <code>verdict_provider</code>, for M4 (#563) reference
 resolution -- this is the test injection point.</p>

@@ -3305,7 +3305,7 @@ of these keys.</p>
   <p>Redis uses simple string keys, but Popoto models need hierarchical,
 structured identifiers that encode both the model type and the values
 of key fields. DB_key solves this by using a colon-delimited format:</p>
-<div class="highlight"><pre><span></span><code>ClassName:key1_value:key2_value:...
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>ClassName:key1_value:key2_value:...
 </code></pre></div>
 <p>This design allows Redis SCAN and pattern matching to efficiently
 query all instances of a model class or filter by partial key values.</p>
@@ -3376,8 +3376,8 @@ When converted to a string, these partials are joined with colons and
 properly escaped to form a valid Redis key.</p>
 <p>This design allows keys to be constructed incrementally and composed
 from other DB_key instances, enabling patterns like:</p>
-<div class="highlight"><pre><span></span><code>class_key = DB_key("User")
-instance_key = DB_key(class_key, user_id)  # "User:123"
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>class_key = DB_key("User")
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>instance_key = DB_key(class_key, user_id)  # "User:123"
 </code></pre></div>
 <p>The list inheritance provides natural iteration over key segments,
 which is useful for extracting field values from stored keys.</p>

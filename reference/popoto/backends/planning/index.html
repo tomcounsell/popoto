@@ -3350,8 +3350,7 @@ own query to find the keys it matches, as Redis's <code>filter_query</code> does
 
         <p><code>validity__as_of=t</code> / <code>validity__current=…</code> (#759 M3), validated
 as <code>ValidityField.filter_query</code> validates them -- the same
-<code>ValueError</code> text -- and compiled to <code>Cond(field, VALID_AT, (t,
-valid))</code>: <code>valid</code> is <code>False</code> only for <code>__current=False</code>, the
+<code>ValueError</code> text -- and compiled to <code>Cond(field, VALID_AT, (t, valid))</code>: <code>valid</code> is <code>False</code> only for <code>__current=False</code>, the
 complement (members of either interval index not valid now).</p>
 
 

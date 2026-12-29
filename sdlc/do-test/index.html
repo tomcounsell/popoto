@@ -3227,8 +3227,7 @@
 mirrors the GitHub workflows locally (<code>lint</code> ← lint.yml, <code>tests</code> ← tests.yml,
 <code>docs</code> ← deploy-docs.yml, <code>build</code> ← release.yml, <code>lock</code> ← lock-check.yml,
 <code>guard</code> ← guard-main-push.yml) and is the preferred full run. The <code>lock</code> gate is
-a <em>partial</em> mirror: since #669, lock-check.yml also runs <code>uv sync --locked
---all-extras --no-extra benchmark</code> and <code>scripts/check_lock_imports.py</code>, proving
+a <em>partial</em> mirror: since #669, lock-check.yml also runs <code>uv sync --locked --all-extras --no-extra benchmark</code> and <code>scripts/check_lock_imports.py</code>, proving
 the lock installs and that the extras no other job installs still import.
 <code>ci-local.sh</code> deliberately stops at <code>uv lock --check</code>, because <code>uv sync</code> writes
 to your <code>.venv</code> and a local gate should not rearrange your environment as a side

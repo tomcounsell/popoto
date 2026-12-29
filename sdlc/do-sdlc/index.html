@@ -3305,11 +3305,9 @@ from the actual cause.</p>
 <p><strong>Sanctioned response — override G8 and advance</strong>, on two conditions, both
 verified, not assumed:</p>
 <ol>
-<li>The real head branch is pushed to origin (<code>git ls-remote --heads origin
-   &lt;headRefName&gt;</code> returns a ref).</li>
+<li>The real head branch is pushed to origin (<code>git ls-remote --heads origin &lt;headRefName&gt;</code> returns a ref).</li>
 <li>CI is green on that <strong>exact head SHA</strong>. Verify per run — resolve the PR's
-   <code>headRefOid</code> and check the run's <code>headSha</code>, e.g. <code>gh pr view N --json
-   headRefOid,statusCheckRollup</code>. Do not match on check name alone; a green
+   <code>headRefOid</code> and check the run's <code>headSha</code>, e.g. <code>gh pr view N --json headRefOid,statusCheckRollup</code>. Do not match on check name alone; a green
    check from an earlier SHA proves nothing about the commit under review.</li>
 </ol>
 <p>Then <strong>report that the override was exercised</strong> — which PR, which head SHA, and

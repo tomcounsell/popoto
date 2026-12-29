@@ -3794,8 +3794,7 @@ capability table:</p>
 <a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>next turn's assembly is better
 </code></pre></div>
 <p><strong>Read path.</strong> The harness fires its pre-model event with the user's prompt.
-The adapter normalizes the payload to <code>(event, query_text, session_id, turn_id,
-cwd)</code> — <code>cwd</code> only when the harness sends one; Hermes's plugin hooks carry no
+The adapter normalizes the payload to <code>(event, query_text, session_id, turn_id, cwd)</code> — <code>cwd</code> only when the harness sends one; Hermes's plugin hooks carry no
 <code>cwd</code> key at all, so that field is always <code>None</code> for Hermes and the plugin
 passes a prebuilt service instead. <code>MemoryService.assemble()</code> runs <code>ContextAssembler</code> over
 <a href="../agent-memory/"><code>DefaultMemory</code></a> on the lexical/BM25 path, and the

@@ -3383,8 +3383,8 @@ def publish_event(channel, message):
   <p>When using this with Django's ORM alongside Popoto, you must close
 the database connection at the end of your function to prevent
 connection leaks::</p>
-<div class="highlight"><pre><span></span><code>from django.db import connection
-connection.close()
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>from django.db import connection
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>connection.close()
 </code></pre></div>
 <p>This is not needed for pure Popoto/Redis operations since Redis
 connections are managed differently.</p>

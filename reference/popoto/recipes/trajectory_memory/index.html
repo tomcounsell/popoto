@@ -3310,26 +3310,26 @@ and recalls the canonical "what worked last time" sequence by fingerprint.
 This is procedural memory: the unit of recall is <em>a sequence of actions
 plus an outcome</em>, not a fact.</p>
 <p>Architecture::</p>
-<div class="highlight"><pre><span></span><code>record_episode(fingerprint, trajectory, outcome, partition)
-    |
-    v
-[episode_model.save() -- append-only]
-    |
-    v
-crystallize(partition)  (periodic)
-    |
-    +-- group episodes by fingerprint tuple
-    +-- for each group with len &gt;= cluster_threshold:
-    |       upsert pattern_model record
-    |       update_confidence(signal=success_rate)
-    |       write canonical (modal) trajectory
-    v
-recall(fingerprint, partition, limit)
-    |
-    +-- pattern_model.query.filter(**fingerprint, partition=partition)
-    +-- composite_score({confidence, last_reinforced})
-    v
-list[pattern_model], ranked
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>record_episode(fingerprint, trajectory, outcome, partition)
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    |
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    v
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>[episode_model.save() -- append-only]
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    |
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    v
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>crystallize(partition)  (periodic)
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    |
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    +-- group episodes by fingerprint tuple
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    +-- for each group with len &gt;= cluster_threshold:
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    |       upsert pattern_model record
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    |       update_confidence(signal=success_rate)
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    |       write canonical (modal) trajectory
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    v
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>recall(fingerprint, partition, limit)
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>    |
+<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>    +-- pattern_model.query.filter(**fingerprint, partition=partition)
+<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>    +-- composite_score({confidence, last_reinforced})
+<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    v
+<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>list[pattern_model], ranked
 </code></pre></div>
 <p>The recipe is generic over <code>episode_model</code> and <code>pattern_model</code>. The
 consumer brings two model classes satisfying documented field
@@ -3340,8 +3340,7 @@ requirements (mirrors how <code>ContextAssembler</code> is generic over
     The issue's API sketch refers to <code>pattern.observe(success=...)</code>.
     The recipe owns the observation call site — consumers never call
     <code>observe</code> directly. Inside :meth:<code>crystallize</code>, the recipe calls
-    <code>ConfidenceField.update_confidence(pattern, confidence_field,
-    signal=...)</code> on the consumer's behalf.</p>
+    <code>ConfidenceField.update_confidence(pattern, confidence_field, signal=...)</code> on the consumer's behalf.</p>
 
 
 <details class="dependencies" open>
@@ -5130,8 +5129,7 @@ in the trajectory <code>ListField</code>).</p>
 fingerprint tuple, and for each group at least
 <code>cluster_threshold</code> episodes large:</p>
 <ul>
-<li>Upserts a <code>pattern_model</code> record keyed by <code>(partition,
-  *fingerprint_values)</code>.</li>
+<li>Upserts a <code>pattern_model</code> record keyed by <code>(partition, *fingerprint_values)</code>.</li>
 <li>On existing patterns, observes only episodes strictly newer
   than the pattern's recency score (the watermark filter below).</li>
 <li>Recomputes the canonical sequence as the modal trajectory

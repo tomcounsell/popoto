@@ -3499,11 +3499,11 @@ that all components share.</p>
 <p>The async connection is created lazily on first use via <code>get_async_redis_db()</code>
 to avoid event loop issues at import time.</p>
 <p>Example::</p>
-<div class="highlight"><pre><span></span><code>from popoto.redis_db import get_async_redis_db
-
-async def example():
-    async_redis = await get_async_redis_db()
-    await async_redis.hset(key, mapping=data)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>from popoto.redis_db import get_async_redis_db
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>async def example():
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    async_redis = await get_async_redis_db()
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    await async_redis.hset(key, mapping=data)
 </code></pre></div>
 </details>
 
@@ -3548,19 +3548,19 @@ developers.</p>
 <details class="usage" open>
   <summary>Usage</summary>
   <p>Most Popoto code imports POPOTO_REDIS_DB directly for performance::</p>
-<div class="highlight"><pre><span></span><code>from popoto.redis_db import POPOTO_REDIS_DB
-POPOTO_REDIS_DB.hset(key, mapping=data)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>from popoto.redis_db import POPOTO_REDIS_DB
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>POPOTO_REDIS_DB.hset(key, mapping=data)
 </code></pre></div>
 <p>For async operations, use get_async_redis_db()::</p>
-<div class="highlight"><pre><span></span><code>from popoto.redis_db import get_async_redis_db
-
-async def my_async_function():
-    redis = await get_async_redis_db()
-    await redis.hset(key, mapping=data)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>from popoto.redis_db import get_async_redis_db
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>async def my_async_function():
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>    redis = await get_async_redis_db()
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>    await redis.hset(key, mapping=data)
 </code></pre></div>
 <p>For dynamic reconfiguration (e.g., testing), use set_REDIS_DB_settings()::</p>
-<div class="highlight"><pre><span></span><code>from popoto.redis_db import set_REDIS_DB_settings
-set_REDIS_DB_settings(host='test-redis', port=6380)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>from popoto.redis_db import set_REDIS_DB_settings
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>set_REDIS_DB_settings(host='test-redis', port=6380)
 </code></pre></div>
 </details>
 
@@ -4460,14 +4460,14 @@ after the whitelist (so <code>db=0</code> wins over any inherited <code>db</code
       </tbody>
     </table>
         <p>Example::</p>
-<div class="highlight"><pre><span></span><code>from popoto.redis_db import (
-    GuardedRedis, POPOTO_REDIS_DB, sibling_client_kwargs,
-)
-
-kwargs = sibling_client_kwargs(
-    POPOTO_REDIS_DB.connection_pool.connection_kwargs, db=0
-)
-db0 = GuardedRedis(**kwargs)  # guarded: a DB-0 probe reads, never flushes
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>from popoto.redis_db import (
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    GuardedRedis, POPOTO_REDIS_DB, sibling_client_kwargs,
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>)
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>kwargs = sibling_client_kwargs(
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    POPOTO_REDIS_DB.connection_pool.connection_kwargs, db=0
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>)
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>db0 = GuardedRedis(**kwargs)  # guarded: a DB-0 probe reads, never flushes
 </code></pre></div>
 
 

@@ -3327,8 +3327,8 @@ Postgres.</p>
     key = UniqueKeyField()
     content = StringField()
     source = StringField()</p>
-<div class="highlight"><pre><span></span><code>_stream_name = "memory_mutations"
-_stream_metadata_fields = ("source",)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>_stream_name = "memory_mutations"
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>_stream_metadata_fields = ("source",)
 </code></pre></div>
 <p>memory = Memory(key="fact1", content="hello", source="user")
 memory.save()  # XADD to stream:memory_mutations</p>
@@ -3336,8 +3336,8 @@ memory.save()  # XADD to stream:memory_mutations</p>
 <p>class PartitionedMemory(EventStreamMixin, Model):
     key = UniqueKeyField()
     tenant = StringField()</p>
-<div class="highlight"><pre><span></span><code>_stream_name = "mutations"
-_stream_partition_field = "tenant"
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>_stream_name = "mutations"
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>_stream_partition_field = "tenant"
 </code></pre></div>
 <p>m = PartitionedMemory(key="x", tenant="acme")
 m.save()  # XADD to stream:mutations:acme</p>

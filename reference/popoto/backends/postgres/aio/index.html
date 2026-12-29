@@ -3959,8 +3959,7 @@ parent's record locks (<code>_refuse_self_wait</code>, #784 review).</p>
 
     <div class="doc doc-contents ">
 
-        <p><code>async with backend.transaction() as uow:</code> -- one <code>READ
-COMMITTED</code> transaction on one connection of this loop's pool.
+        <p><code>async with backend.transaction() as uow:</code> -- one <code>READ COMMITTED</code> transaction on one connection of this loop's pool.
 Pass <code>uow</code> as <code>pipeline=</code> to the <code>async_*</code> methods; it commits
 or rolls back with the block, and a deadlock or serialization
 failure inside it raises <code>BackendRetryableError</code> at once (the sync
@@ -4166,8 +4165,7 @@ methods keep the thread shim).</p>
     <div class="doc doc-contents ">
 
         <p>The async backend of <code>model</code> (a class or instance; <code>None</code> means
-the process default), for <code>async with get_async_backend(M).transaction()
-as uow</code>. Postgres only: a Redis-bound model's <code>async_*</code> methods talk to
+the process default), for <code>async with get_async_backend(M).transaction() as uow</code>. Postgres only: a Redis-bound model's <code>async_*</code> methods talk to
 <code>redis.asyncio</code> (or a worker thread) directly and have no async twin, so
 asking for one raises :class:<code>~popoto.backends.BackendCapabilityError</code>.</p>
 

@@ -3331,21 +3331,21 @@
 with OR, AND, and NOT operators. Q objects can be combined using Python
 operators to build expressive filter expressions.</p>
 <h4 id="popoto.models.q--usage-examples">Usage Examples:<a class="headerlink" href="#popoto.models.q--usage-examples" title="Permanent link">&para;</a></h4>
-<div class="highlight"><pre><span></span><code>from popoto import Q
-
-# OR logic - find active OR premium users
-users = User.query.filter(Q(status="active") | Q(type="premium"))
-
-# AND logic (explicit) - same as passing multiple kwargs
-users = User.query.filter(Q(status="active") &amp; Q(rating__gt=4.0))
-
-# Complex combinations - active OR premium, with high rating
-users = User.query.filter(
-    (Q(status="active") | Q(type="premium")) &amp; Q(rating__gt=3.0)
-)
-
-# Negation - find users who are NOT inactive
-users = User.query.filter(~Q(status="inactive"))
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>from popoto import Q
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a># OR logic - find active OR premium users
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>users = User.query.filter(Q(status="active") | Q(type="premium"))
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a># AND logic (explicit) - same as passing multiple kwargs
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>users = User.query.filter(Q(status="active") &amp; Q(rating__gt=4.0))
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a># Complex combinations - active OR premium, with high rating
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>users = User.query.filter(
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    (Q(status="active") | Q(type="premium")) &amp; Q(rating__gt=3.0)
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>)
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a># Negation - find users who are NOT inactive
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>users = User.query.filter(~Q(status="inactive"))
 </code></pre></div>
 <h4 id="popoto.models.q--design-notes">Design Notes:<a class="headerlink" href="#popoto.models.q--design-notes" title="Permanent link">&para;</a></h4>
 <p>Q objects build an expression tree that is evaluated at query time. Each Q
@@ -3993,8 +3993,7 @@ sets at each level using set operations:</p>
             <td>
               <div class="doc-md-description">
                 <p>Optional <code>_PushdownState</code> carrier. When given, leaf nodes
-route to <code>query_instance._filter_for_keys_set_with_state(state,
-...)</code> so any geo distances a leaf's filter produces accumulate
+route to <code>query_instance._filter_for_keys_set_with_state(state, ...)</code> so any geo distances a leaf's filter produces accumulate
 into the caller's carrier instead of a throwaway one. Threaded
 down every recursive call unchanged.</p>
               </div>

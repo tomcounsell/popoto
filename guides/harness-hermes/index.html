@@ -3454,8 +3454,7 @@ there is no per-turn setup cost.</p>
 <h2 id="why-in-process-matters-here">Why in-process matters here<a class="headerlink" href="#why-in-process-matters-here" title="Permanent link">&para;</a></h2>
 <p>On Claude Code and Codex the read hook is a subprocess: p95 200 ms,
 essentially all of it Python startup. On Hermes none of that applies. The
-same assembly measures 1-2 ms in-process, which is what <code>popoto-memory
-doctor</code> reports as <code>hook read</code>.</p>
+same assembly measures 1-2 ms in-process, which is what <code>popoto-memory doctor</code> reports as <code>hook read</code>.</p>
 <p>The tradeoff is that a bug in the plugin is a bug in the gateway process.
 It is written accordingly: every callback catches everything, returns
 <code>None</code> on any failure, and lets the reason land in <code>~/.popoto/memory.log</code>

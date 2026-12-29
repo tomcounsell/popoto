@@ -4109,10 +4109,10 @@ when accessed.</p>
     Two independent safety nets, both blinded by the same recomputation;
     the row is written to a second hash and the original is orphaned with
     no exception and no log line.</p>
-<div class="highlight"><pre><span></span><code>Passing the real source key converts that silent duplication into
-``save()``'s existing *rename* path. It also makes the datetime-key
-migration lazily self-healing: a pre-migration row that happens to be
-re-saved before the operator runs the migration moves itself.
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>Passing the real source key converts that silent duplication into
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>``save()``'s existing *rename* path. It also makes the datetime-key
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>migration lazily self-healing: a pre-migration row that happens to be
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>re-saved before the operator runs the migration moves itself.
 </code></pre></div>
 
 

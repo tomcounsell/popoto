@@ -3350,7 +3350,7 @@ from popoto.fields.confidence_field import ConfidenceField</p>
     key = UniqueKeyField()
     content = StringField()
     certainty = ConfidenceField()</p>
-<div class="highlight"><pre><span></span><code>_pl_partition = "default"
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>_pl_partition = "default"
 </code></pre></div>
 <p>memory = Memory.create(key="fact1", content="sky is blue")
 PredictionLedgerMixin.record_prediction(memory, predicted={"relevance": 0.9})

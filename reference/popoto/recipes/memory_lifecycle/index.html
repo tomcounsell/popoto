@@ -3375,17 +3375,17 @@
 ConfidenceField, AccessTrackerMixin) into a working → episodic → semantic lifecycle.
 Does not replace any existing primitive — purely a composition layer.</p>
 <p>Architecture::</p>
-<div class="highlight"><pre><span></span><code>New memory created
-    |
-    v
-[lifecycle.tag_new(record)]  -- sets tier="episodic"
-    |
-    v
-[lifecycle.tick()]  -- periodic pass
-    ├── Scan episodic tier (paginated)
-    ├── Promote eligible records to "semantic"
-    ├── Forget low-importance idle records
-    └── Log summary
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>New memory created
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    |
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    v
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>[lifecycle.tag_new(record)]  -- sets tier="episodic"
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    |
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    v
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>[lifecycle.tick()]  -- periodic pass
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    ├── Scan episodic tier (paginated)
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    ├── Promote eligible records to "semantic"
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    ├── Forget low-importance idle records
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    └── Log summary
 </code></pre></div>
 
 
@@ -3399,10 +3399,10 @@ Does not replace any existing primitive — purely a composition layer.</p>
     confidence &gt;= PROMOTION_CONFIDENCE_THRESHOLD
     age_seconds &gt;= PROMOTION_MIN_AGE_SECONDS</p>
 <p>Auto-forget criteria (non-semantic records)::</p>
-<div class="highlight"><pre><span></span><code>(importance_score &lt; FORGET_IMPORTANCE_FLOOR
- OR (confidence &lt; FORGET_CONFIDENCE_CEILING
-     AND evidence_count &gt;= FORGET_MIN_EVIDENCE))
-AND last_accessed_seconds_ago &gt; FORGET_IDLE_SECONDS
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>(importance_score &lt; FORGET_IMPORTANCE_FLOOR
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a> OR (confidence &lt; FORGET_CONFIDENCE_CEILING
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>     AND evidence_count &gt;= FORGET_MIN_EVIDENCE))
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>AND last_accessed_seconds_ago &gt; FORGET_IDLE_SECONDS
 </code></pre></div>
 <p>Forgetting <strong>tombstones</strong> rather than deletes (#491). A forgotten record is
 removed from the live corpus — so it is excluded from every retrieval mode by
@@ -3412,23 +3412,23 @@ fingerprint, death metadata, and archived payload are retained under
 at <code>LIFECYCLE_TOMBSTONE_RETENTION_LIMIT</code>, and <code>forget_hard()</code> remains
 available for irreversible deletion.</p>
 <p>Example::</p>
-<div class="highlight"><pre><span></span><code>from popoto.recipes.memory_lifecycle import MemoryLifecycle
-
-lifecycle = MemoryLifecycle(
-    model_class=Memory,
-    importance_field="relevance",   # DecayingSortedField name
-)
-
-# Tag a newly created memory
-record = Memory.create(tier="episodic", content="...")
-lifecycle.tag_new(record)
-
-# Periodic lifecycle pass
-lifecycle.tick()
-
-# Inspect a record's lifecycle state
-state = lifecycle.assess(record)
-print(state.tier, state.promotion_eligible, state.forget_eligible)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>from popoto.recipes.memory_lifecycle import MemoryLifecycle
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>lifecycle = MemoryLifecycle(
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>    model_class=Memory,
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>    importance_field="relevance",   # DecayingSortedField name
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>)
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a># Tag a newly created memory
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>record = Memory.create(tier="episodic", content="...")
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>lifecycle.tag_new(record)
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>
+<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a># Periodic lifecycle pass
+<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>lifecycle.tick()
+<a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a>
+<a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a># Inspect a record's lifecycle state
+<a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a>state = lifecycle.assess(record)
+<a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a>print(state.tier, state.promotion_eligible, state.forget_eligible)
 </code></pre></div>
 
 
@@ -3786,13 +3786,13 @@ model_class, or if importance_field is not a SortedFieldMixin.</p>
       </tbody>
     </table>
         <p>Example::</p>
-<div class="highlight"><pre><span></span><code>lifecycle = MemoryLifecycle(
-    model_class=Memory,
-    importance_field="relevance",
-)
-lifecycle.tag_new(record)
-lifecycle.tick()
-state = lifecycle.assess(record)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>lifecycle = MemoryLifecycle(
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    model_class=Memory,
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    importance_field="relevance",
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>)
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>lifecycle.tag_new(record)
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>lifecycle.tick()
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>state = lifecycle.assess(record)
 </code></pre></div>
 
 

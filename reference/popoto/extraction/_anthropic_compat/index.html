@@ -3302,8 +3302,7 @@ that fails loudly when the installed SDK is older than that.</p>
 <p><code>pyproject.toml</code> declared <code>anthropic&gt;=0.40.0</code> while three call sites
 passed <code>output_config=</code> to <code>messages.create</code>, a parameter that does
 not exist that far back. An install satisfying the declared floor raised
-<code>TypeError: create() got an unexpected keyword argument
-'output_config'</code> at request time -- and in
+<code>TypeError: create() got an unexpected keyword argument 'output_config'</code> at request time -- and in
 <code>ClaudeExtractionProvider.extract</code> that landed in a blanket
 <code>except Exception</code> which logged a warning and returned <code>[]</code>. Since
 <code>[]</code> is also the success value for "this text contained no extractable

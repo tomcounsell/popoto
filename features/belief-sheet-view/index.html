@@ -3459,8 +3459,7 @@ tuning, not constructor kwargs) and registered as exemptions in
 <code>tests/benchmarks/test_defaults_sync.py</code>.</p>
 <h2 id="the-reader-gate">The reader gate<a class="headerlink" href="#the-reader-gate" title="Permanent link">&para;</a></h2>
 <p><code>resolve()</code> requires a concrete reader —
-<code>{"agent_id": str, "purpose": str (optional), "tags": [...] (optional),
-"tag_match": "any"|"all"}</code>. A <code>None</code> reader or a missing <code>agent_id</code> raises
+<code>{"agent_id": str, "purpose": str (optional), "tags": [...] (optional), "tag_match": "any"|"all"}</code>. A <code>None</code> reader or a missing <code>agent_id</code> raises
 <code>ValueError</code> immediately: a missing reader is a caller bug (fail fast), not a
 gate decision. <code>purpose</code> is recorded in the sheet metadata; the gate enforces
 <code>agent_id</code> + <code>tags</code>, since per-record purpose enforcement has no schema field

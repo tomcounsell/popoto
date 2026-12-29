@@ -3840,8 +3840,7 @@ conflict therefore raises <code>ModelException</code> without leaving any trace 
 hash, no class-set membership, nothing to clean up.</p>
 <h3 id="operator-note">Operator Note<a class="headerlink" href="#operator-note" title="Permanent link">&para;</a></h3>
 <p>The server-authoritative pointer is stored in a standalone Redis key (a plain
-string, <code>GET</code>/<code>SET</code>), <strong>not</strong> as a field inside the model hash. <code>redis-cli HGETALL
-&lt;Model:key&gt;</code> shows only your declared fields — no extra bookkeeping field. The
+string, <code>GET</code>/<code>SET</code>), <strong>not</strong> as a field inside the model hash. <code>redis-cli HGETALL &lt;Model:key&gt;</code> shows only your declared fields — no extra bookkeeping field. The
 pointer key itself is namespaced under <code>$IdxPtr:</code>, alongside Popoto's other
 internal keys (<code>$Class:</code>, <code>$KeyF:</code>, <code>$SortedF:</code>), and follows the pattern:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>$IdxPtr:&lt;Model:key&gt;:&lt;field_name&gt;  -&gt;  $IndexF:ModelName:field_name:current_value

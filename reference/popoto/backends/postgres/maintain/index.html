@@ -3318,8 +3318,7 @@ popoto writes rather than the server (<code>.search</code>, <code>.validity</cod
 <li><strong>orphans</strong> -- a side row whose record row is gone. Every companion that
   names a record has <code>REFERENCES … ON DELETE CASCADE</code>, so a popoto delete
   can never leave one; a bulk load or restore run with triggers disabled
-  (<code>session_replication_role = replica</code>, <code>pg_restore
-  --disable-triggers</code> -- the shape a #756 copy may take) can. Counted per
+  (<code>session_replication_role = replica</code>, <code>pg_restore --disable-triggers</code> -- the shape a #756 copy may take) can. Counted per
   side row. <code>CoOccurrenceField</code> edges are not in this list: they have no
   foreign key (Redis links any two key strings, records or not), and Redis
   keeps an edge whose record is gone (never saved, expired, deleted outside
@@ -3360,8 +3359,7 @@ that stops early raises :class:<code>~popoto.backends.MaintenanceIncompleteError
 (not an outage) -- see :meth:<code>MaintainOpsMixin._reindex_analyze</code>.</p>
 <p>Every pass reads live rows only: an expired row (M5 TTL) is neither checked
 nor rebuilt, and its side rows are the reaper's, never counted as orphans.
-Work is bounded: rows go in <code>batch_size</code> keyset pages (<code>_pk COLLATE
-"C"</code>), each rebuild page one transaction that takes the page's record-key
+Work is bounded: rows go in <code>batch_size</code> keyset pages (<code>_pk COLLATE "C"</code>), each rebuild page one transaction that takes the page's record-key
 locks first (:meth:<code>PostgresBackend._record_locked</code>, the backend's one lock
 order), so a concurrent save of a record either commits before the page reads
 it or waits for the page.</p>
@@ -5409,8 +5407,7 @@ into :class:<code>~popoto.backends.postgres.PostgresBackend</code>.</p>
     <div class="doc doc-contents ">
 
         <p><code>check</code> -&gt; the <code>check_indexes</code> dict; <code>clean</code> -&gt; entries
-removed (<code>int</code>); <code>rebuild</code> -&gt; <code>(records indexed, diverged
-keys)</code>. <code>model</code> is the <code>Model</code> class (needed to derive the side
+removed (<code>int</code>); <code>rebuild</code> -&gt; <code>(records indexed, diverged keys)</code>. <code>model</code> is the <code>Model</code> class (needed to derive the side
 rows from its fields; <code>Model</code>'s methods always pass it).</p>
 
 

@@ -5463,12 +5463,12 @@ this used to return <code>None</code>. Nothing is written on this path.</p>
 <details class="note" open>
   <summary>Note</summary>
   <p>A same-pipeline successor now works and is the recommended spelling::</p>
-<div class="highlight"><pre><span></span><code>pipe = popoto.get_redis().pipeline()
-new.save(pipeline=pipe)
-SupersessionProtocol.invalidate(
-    old, superseded_by=new, pipeline=pipe
-)
-pipe.execute()
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pipe = popoto.get_redis().pipeline()
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>new.save(pipeline=pipe)
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>SupersessionProtocol.invalidate(
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    old, superseded_by=new, pipeline=pipe
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>)
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>pipe.execute()
 </code></pre></div>
 </details>
 

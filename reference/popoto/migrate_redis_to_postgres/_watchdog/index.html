@@ -3207,7 +3207,7 @@
         <p>Supervisor for the migration's throwaway <code>redis-server</code> (#756).</p>
 <p>Run by the migration tool as a separate process, by file path, before the
 throwaway server exists::</p>
-<div class="highlight"><pre><span></span><code>python -I _watchdog.py &lt;tool pid&gt;
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>python -I _watchdog.py &lt;tool pid&gt;
 </code></pre></div>
 <p>It deliberately imports nothing but the standard library -- not popoto, not
 redis-py -- so it can never open a connection to anything.</p>

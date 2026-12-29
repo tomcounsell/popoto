@@ -3462,8 +3462,7 @@ is accurate; do not use it interactively.</p>
 with no message at all.</strong> Codex does not warn, log, or fail. Memory simply
 never happens.</p>
 <p>This was reproduced first-hand against codex-cli 0.144.4: with a project
-<code>.codex/hooks.json</code> and <code>codex exec --enable hooks
---dangerously-bypass-hook-trust</code>, no hook ran and nothing was reported.</p>
+<code>.codex/hooks.json</code> and <code>codex exec --enable hooks --dangerously-bypass-hook-trust</code>, no hook ran and nothing was reported.</p>
 <p>Install at <code>~/.codex/hooks.json</code> instead.</p>
 <p><code>POPOTO_MEMORY_AGENT_ID</code> tags writes and is honored as a read filter on
 every shipped retrieval path since 1.9.0, the default lexical/BM25 one

@@ -3375,8 +3375,7 @@
 <p>=======================  =====================================================
 feature                  Postgres
 =======================  =====================================================
-<code>CyclicDecayField</code>     the decay clock is the field's own <code>double
-                         precision</code> column, as for <code>DecayingSortedField</code>
+<code>CyclicDecayField</code>     the decay clock is the field's own <code>double precision</code> column, as for <code>DecayingSortedField</code>
                          (M2a); the learned cycles are four parallel
                          <code>double precision[]</code> columns, <code>&lt;f&gt;__cycle_period</code>,
                          <code>&lt;f&gt;__cycle_amp</code>, <code>&lt;f&gt;__cycle_phase</code> and
@@ -3395,11 +3394,9 @@ feature                  Postgres
 <code>TDValueField</code>         a <code>numeric</code> column, as <code>DecimalField</code>;
                          <code>TD_UPDATE_LUA</code> is one <code>UPDATE</code> that writes the
                          new value through the script's <code>%.14g</code>.
-<code>PredictionLedgerMixin</code>  two engine tables, <code>popoto_prediction_ledger
-                         (model, member, entry jsonb, lua_packed)</code> -- the
+<code>PredictionLedgerMixin</code>  two engine tables, <code>popoto_prediction_ledger (model, member, entry jsonb, lua_packed)</code> -- the
                          <code>$PL:{Class}:meta:{pk}</code> hash entry -- and
-                         <code>popoto_prediction_error (model, part, member,
-                         error)</code> -- the <code>$PL:{Class}:errors:{part}</code> sorted
+                         <code>popoto_prediction_error (model, part, member, error)</code> -- the <code>$PL:{Class}:errors:{part}</code> sorted
                          set. <code>RESOLVE_PREDICTION_LUA</code> is one statement.
 =======================  =====================================================</p>
 <p>Why arrays and not <code>jsonb</code> (plan §3 said <code>jsonb</code>): the cycle amplitudes
@@ -3559,8 +3556,7 @@ the same rules on the way out.</p>
     <div class="doc doc-contents ">
 
         <p>Emit <code>on_save</code>'s #698 reset log line for each declared amplitude
-that won the merge, from the row's previous cycles (<code>RETURNING
-old.…</code>).</p>
+that won the merge, from the row's previous cycles (<code>RETURNING old.…</code>).</p>
 
 
             <details class="mkdocstrings-source">
@@ -4931,8 +4927,7 @@ script that read-modify-writes a msgpack entry stores. Raises
 Declared cycles are matched to stored ones by period, FIFO within a
 period; a picked entry keeps its learned amplitude unless its recorded
 baseline differs from the declared amplitude (the developer edited the
-declaration: a <em>reset</em>). Output entries are <code>(period, amplitude, phase,
-declared amplitude)</code>.</p>
+declaration: a <em>reset</em>). Output entries are <code>(period, amplitude, phase, declared amplitude)</code>.</p>
 
 
             <details class="mkdocstrings-source">
@@ -5148,8 +5143,7 @@ where Postgres would raise on overflow or underflow.</p>
         <p>The <code>CYCLIC_DECAY_LUA</code> score of one row of <code>ts</code> (aliased <code>t</code>):
 <code>decayed + cyclic + pressure</code>, evaluated in that order.</p>
 <p><code>decayed</code> is :func:<code>~.memory.decay_score_sql</code> -- the script's decay
-and modulation steps are <code>DECAY_SCORE_LUA</code>'s, and its unsplit <code>base *
-pow</code> equals that script's <code>sign * |base| * pow</code> once <code>+ cyclic</code>
+and modulation steps are <code>DECAY_SCORE_LUA</code>'s, and its unsplit <code>base * pow</code> equals that script's <code>sign * |base| * pow</code> once <code>+ cyclic</code>
 (at least <code>0</code>) has turned a <code>-0</code> into <code>+0</code>. There is no validity
 gate: the script has none (<code>TestCyclicDecayGatingGap</code>).</p>
 

@@ -3267,8 +3267,8 @@ records are tagged in a priority sorted set for preferential retrieval.</p>
     key = UniqueKeyField()
     content = StringField()
     importance = FloatField(default=0.0)</p>
-<div class="highlight"><pre><span></span><code>def compute_filter_score(self):
-    return self.importance or 0.0
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>def compute_filter_score(self):
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    return self.importance or 0.0
 </code></pre></div>
 <p>memory = Memory(key="low", content="noise", importance=0.05)
 memory.save()  # silently discarded (0.05 &lt; 0.1)</p>

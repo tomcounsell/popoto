@@ -4378,7 +4378,7 @@ stronger deviation from uniform.</p>
         <p>Update a PolicyEntry's Q-value via temporal difference learning.</p>
 <p>Atomically updates the q_value field in the model hash using the TD(0)
 update rule:</p>
-<div class="highlight"><pre><span></span><code>Q(s,a) ← Q(s,a) + α [r + γ max Q(s',a') - Q(s,a)]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>Q(s,a) ← Q(s,a) + α [r + γ max Q(s',a') - Q(s,a)]
 </code></pre></div>
 <p>The Q-value is stored as a TDValueField in the model hash (HGET/HSET on
 the <code>q_value</code> field). This is independent of the <code>expected_value</code>

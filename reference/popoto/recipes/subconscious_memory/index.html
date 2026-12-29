@@ -3387,22 +3387,22 @@
 - Post-turn: extract facts/observations from LLM response, save as Memory
 - Outcome: report how injected memories were used</p>
 <p>Architecture::</p>
-<div class="highlight"><pre><span></span><code>User message
-    |
-    v
-[Pre-turn hook: ContextAssembler.assemble() -&gt; inject into messages]
-    |
-    v
-[LLM inference]
-    |
-    v
-[Post-turn hook: extract observations from response -&gt; save as Memory records]
-    |
-    v
-[Outcome hook: report acted/dismissed/contradicted via ObservationProtocol]
-    |
-    v
-Agent response
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>User message
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    |
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    v
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>[Pre-turn hook: ContextAssembler.assemble() -&gt; inject into messages]
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    |
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    v
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>[LLM inference]
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    |
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    v
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>[Post-turn hook: extract observations from response -&gt; save as Memory records]
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    |
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    v
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>[Outcome hook: report acted/dismissed/contradicted via ObservationProtocol]
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    |
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    v
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>Agent response
 </code></pre></div>
 <p>The recipe is framework-agnostic -- it works with plain <code>list[dict]</code>
 messages, so it drops into the OpenAI SDK, an agent harness, or a
@@ -3507,8 +3507,7 @@ Omit <code>model_class</code> to use <code>popoto.recipes.DefaultMemory</code>.<
     <div class="doc doc-contents ">
 
         <p>Composite-path score weights used when the caller passes none.</p>
-<p>The benchmarked configuration, not the <code>{"relevance": 0.6,
-"confidence": 0.3}</code> pair the guides used to show. Source:
+<p>The benchmarked configuration, not the <code>{"relevance": 0.6, "confidence": 0.3}</code> pair the guides used to show. Source:
 <code>tests/benchmarks/results/sweep_20260326_125145.json</code> →
 <code>constants.score_weights.best_value</code>, over the coding_assistant /
 research_agent / support_agent scenarios (18/18 points OK). Full
@@ -3574,7 +3573,7 @@ the character count of the content it wrapped, spending the difference on
 - Post-turn: extract facts/observations from LLM response, save as Memory
 - Outcome: report how injected memories were used</p>
 <p>The only required argument is <code>agent_id</code>::</p>
-<div class="highlight"><pre><span></span><code>sm = SubconsciousMemory(agent_id="agent-1")
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>sm = SubconsciousMemory(agent_id="agent-1")
 </code></pre></div>
 <p>That uses :class:<code>popoto.recipes.DefaultMemory</code>, which declares a
 <code>BM25Field</code> -- so <code>retrieval_mode='auto'</code> resolves to the
@@ -6243,8 +6242,7 @@ not M3's.</p>
 entries. Ignored entirely when <code>auditable_extraction</code> is
 None. Defaults to a fresh low-entropy id; pass a stable one
 if you want a crashed run to be replayable, since
-reconciliation is keyed by <code>(agent_id, turn_id,
-candidate_id)</code>.</p>
+reconciliation is keyed by <code>(agent_id, turn_id, candidate_id)</code>.</p>
               </div>
             </td>
             <td>
@@ -6259,8 +6257,7 @@ candidate_id)</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The M4 (#563) :class:<code>~popoto.extraction.resolution.
-TurnContext</code> reference resolution runs each accepted
+                <p>The M4 (#563) :class:<code>~popoto.extraction.resolution. TurnContext</code> reference resolution runs each accepted
 candidate against on the <strong>auditable path only</strong>. Ignored
 entirely when <code>auditable_extraction</code> is None. Defaults
 to <code>TurnContext.now()</code> (no speaker, no window, UTC,

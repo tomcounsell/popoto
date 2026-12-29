@@ -3289,14 +3289,14 @@ such as financial time-series or scientific computing applications.</p>
 <details class="example" open>
   <summary>Example</summary>
   <p>Publishing from a custom model on save::</p>
-<div class="highlight"><pre><span></span><code>class StockPrice(popoto.Model, popoto.Publisher):
-    symbol = popoto.KeyField()
-    price = popoto.FloatField()
-
-    def save(self, pipeline=None, **kwargs):
-        super().save(pipeline=pipeline, **kwargs)
-        self.publish({"symbol": self.symbol, "price": self.price},
-                    pipeline=pipeline)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>class StockPrice(popoto.Model, popoto.Publisher):
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    symbol = popoto.KeyField()
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    price = popoto.FloatField()
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    def save(self, pipeline=None, **kwargs):
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>        super().save(pipeline=pipeline, **kwargs)
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>        self.publish({"symbol": self.symbol, "price": self.price},
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>                    pipeline=pipeline)
 </code></pre></div>
 </details>        <p>Backends (#759 M5):
     A publisher publishes on its backend: a <code>Model</code> subclass on the
@@ -3470,14 +3470,14 @@ building up complex messages across multiple method calls.</p>
 <details class="example" open>
   <summary>Example</summary>
   <p>Basic standalone publisher::</p>
-<div class="highlight"><pre><span></span><code>publisher = Publisher(channel_name="price_updates")
-publisher.publish({"symbol": "AAPL", "price": 150.25})
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>publisher = Publisher(channel_name="price_updates")
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>publisher.publish({"symbol": "AAPL", "price": 150.25})
 </code></pre></div>
 <p>Mixin with Model for automatic save notifications::</p>
-<div class="highlight"><pre><span></span><code>class Order(popoto.Model, Publisher):
-    def save(self, **kwargs):
-        super().save(**kwargs)
-        self.publish({"event": "order_created", "id": self.db_key})
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>class Order(popoto.Model, Publisher):
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>    def save(self, **kwargs):
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>        super().save(**kwargs)
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>        self.publish({"event": "order_created", "id": self.db_key})
 </code></pre></div>
 </details>
 
@@ -4065,13 +4065,13 @@ provided nor set on the instance).</p>
 <details class="example" open>
   <summary>Example</summary>
   <p>Immediate publish::</p>
-<div class="highlight"><pre><span></span><code>publisher.publish({"event": "updated", "value": 42})
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>publisher.publish({"event": "updated", "value": 42})
 </code></pre></div>
 <p>Atomic save-and-publish with pipeline::</p>
-<div class="highlight"><pre><span></span><code>pipeline = redis_conn.pipeline()
-model.save(pipeline=pipeline)
-model.publish({"saved": True}, pipeline=pipeline)
-pipeline.execute()  # Both operations succeed or fail together
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>pipeline = redis_conn.pipeline()
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>model.save(pipeline=pipeline)
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>model.publish({"saved": True}, pipeline=pipeline)
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>pipeline.execute()  # Both operations succeed or fail together
 </code></pre></div>
 </details>
 

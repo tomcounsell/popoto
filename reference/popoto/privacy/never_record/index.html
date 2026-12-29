@@ -3581,12 +3581,12 @@ subclass. The write filter is a scalar salience score with one
 scoring in the documented pattern; a firewall is a boolean content
 predicate with a tombstone side effect. Different shape, different slot.</p>
 <p>Usage::</p>
-<div class="highlight"><pre><span></span><code>class Memory(NeverRecordMixin, Model):
-    content = StringField()
-
-Memory(content="my key is sk-ant-api03-AAAA...").save()  # -&gt; False
-
-Memory.never_record_counts()   # {"credential_prefix": 1}
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>class Memory(NeverRecordMixin, Model):
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    content = StringField()
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>Memory(content="my key is sk-ant-api03-AAAA...").save()  # -&gt; False
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>Memory.never_record_counts()   # {"credential_prefix": 1}
 </code></pre></div>
 <p>:class:<code>~popoto.recipes.default_memory.DefaultMemory</code> carries this mixin
 already, so the batteries-included path and the Claude Code / Codex

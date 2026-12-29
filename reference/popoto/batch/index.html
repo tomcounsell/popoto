@@ -3312,19 +3312,18 @@ queue until you call <code>execute()</code>, and everything queued applies in on
 <p>The return type is deliberately the redis-py pipeline itself and not a
 wrapper. Popoto's field layer decides whether a write joins the caller's
 transaction with <code>isinstance(pipeline, redis.client.Pipeline)</code> at twenty
-sites, several of them shaped <code>pipeline if isinstance(...) else
-POPOTO_REDIS_DB</code>. A wrapper object would fail those checks silently, fall
+sites, several of them shaped <code>pipeline if isinstance(...) else POPOTO_REDIS_DB</code>. A wrapper object would fail those checks silently, fall
 back to the shared client, and execute immediately -- voiding the atomicity
 the batch was opened for, with no error raised anywhere.</p>
 <p>Because it is an ordinary pipeline, it is also an ordinary context manager:
 <code>with</code> releases the connection on exit but does <strong>not</strong> execute. Call
 <code>execute()</code> yourself.</p>
-<div class="highlight"><pre><span></span><code>import popoto
-
-pipe = popoto.batch()
-JournalEntry.append(agent_id="a", statement="...", pipeline=pipe)
-JournalEntry.append(agent_id="a", statement="...", pipeline=pipe)
-pipe.execute()
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>import popoto
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>pipe = popoto.batch()
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>JournalEntry.append(agent_id="a", statement="...", pipeline=pipe)
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>JournalEntry.append(agent_id="a", statement="...", pipeline=pipe)
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>pipe.execute()
 </code></pre></div>
 <p><strong>Postgres-bound models (#759 M5, plan TD-5).</strong> The pipeline is a
 :class:<code>Batch</code>, a subclass of popoto's guarded pipeline, so everything above

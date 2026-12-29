@@ -3486,26 +3486,26 @@ queue works with any subset (including none):</p>
 <p>All three fail closed: on any error they log and return <code>0</code> / <code>None</code> and
 never raise into the caller.</p>
 <p>Example::</p>
-<div class="highlight"><pre><span></span><code>from popoto.recipes import question_queue as qq
-
-qq.propose(
-    agent_id="a1",
-    question_text="Does Dana prefer morning or afternoon meetings?",
-    kind="disjunction",
-    source_module="reconciliation",
-    target_keys=[key_a, key_b],
-    options=[
-        {"label": "morning", "acted": [key_a], "contradicted": [key_b]},
-        {"label": "afternoon", "acted": [key_b], "contradicted": [key_a]},
-    ],
-    ambiguity_signal="disjunction",
-    turn=12,
-)
-
-q = qq.next_question("a1", turn=13, query_cues="morning meetings with Dana")
-if q is not None:
-    ...  # host phrases and delivers q.question_text
-    qq.record_answer(q, "morning", turn=14)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>from popoto.recipes import question_queue as qq
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>qq.propose(
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    agent_id="a1",
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    question_text="Does Dana prefer morning or afternoon meetings?",
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    kind="disjunction",
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    source_module="reconciliation",
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    target_keys=[key_a, key_b],
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    options=[
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>        {"label": "morning", "acted": [key_a], "contradicted": [key_b]},
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>        {"label": "afternoon", "acted": [key_b], "contradicted": [key_a]},
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    ],
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    ambiguity_signal="disjunction",
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    turn=12,
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>)
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>
+<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>q = qq.next_question("a1", turn=13, query_cues="morning meetings with Dana")
+<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>if q is not None:
+<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    ...  # host phrases and delivers q.question_text
+<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    qq.record_answer(q, "morning", turn=14)
 </code></pre></div>
 
 
@@ -5139,8 +5139,7 @@ expire first. Returns the number deleted; <code>0</code> on a Redis error.</p>
         <p>Propose one <code>disjunction</code> question per live M5 disjunct pair.</p>
 <p>Reads <code>reconciliation.merge_log_entries(agent_id)</code> filtered to
 <code>kind="disjoin"</code> and decodes each payload for the pair's two sides.
-Options are exclusive by construction: A = <code>acted:[a],
-contradicted:[b]</code>, B = the mirror. <code>disjunction_id</code> is set so the
+Options are exclusive by construction: A = <code>acted:[a], contradicted:[b]</code>, B = the mirror. <code>disjunction_id</code> is set so the
 registered staleness check expires the candidate if the annotation is
 later retracted. Calling this again re-observes the same pairs, which
 dedup folds into a touch (bumping <code>last_seen_turn</code>).</p>

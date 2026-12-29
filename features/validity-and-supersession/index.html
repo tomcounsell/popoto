@@ -3868,8 +3868,7 @@ the field unchanged.</p>
 </table>
 <p><code>+inf</code> is the open-interval sentinel stored as <code>invalid_at</code>'s score for any
 record still believed true. It is native to both Redis and Valkey sorted
-sets — <code>ZADD</code> stores it, <code>ZSCORE</code> returns the string <code>"inf"</code>, <code>ZRANGEBYSCORE
-"(t" "+inf"</code> includes it, and Lua 5.1's <code>tonumber()</code> parses it via <code>strtod</code> —
+sets — <code>ZADD</code> stores it, <code>ZSCORE</code> returns the string <code>"inf"</code>, <code>ZRANGEBYSCORE "(t" "+inf"</code> includes it, and Lua 5.1's <code>tonumber()</code> parses it via <code>strtod</code> —
 so no read path needs special-case handling for an open record.</p>
 <p>An as-of-<code>t</code> membership test is <code>valid_from &lt;= t AND invalid_at &gt; t</code>: two
 <code>ZRANGEBYSCORE</code>s intersected client-side, or two <code>ZSCORE</code>s inside Lua.</p>
@@ -4005,8 +4004,7 @@ unmanaged record. The gating call sites are
 <code>QueryBuilder._apply_validity_mask</code> (composite path) and
 <code>ContextAssembler._resolve_excluded_keys</code> (assembler path); both compute
 exclusion sets, not whitelists.</p>
-<p>Its subtractive counterpart is <strong><code>ValidityField.resolve_excluded_keys(model,
-field_name, as_of=None)</code></strong>, which sits directly beside it and returns the
+<p>Its subtractive counterpart is <strong><code>ValidityField.resolve_excluded_keys(model, field_name, as_of=None)</code></strong>, which sits directly beside it and returns the
 <em>exclusion</em> set: the union of <code>invalid_at &lt;= as_of</code> (already closed) and
 <code>valid_from &gt; as_of</code> (not yet started), as a <code>set[str]</code> of Redis keys, in two
 read-only <code>ZRANGEBYSCORE</code>s. A record absent from both interval ZSETs appears
@@ -4247,8 +4245,7 @@ result." It does <strong>not</strong> cover <code>top_by_decay</code> on a <code
 runs <code>CYCLIC_DECAY_LUA</code> instead; that script was deliberately left ungated —
 see "Known limitations".</p>
 <p><strong>Layer 2 — the <code>composite_score</code> mask (<code>QueryBuilder._apply_validity_mask</code>).</strong>
-<code>composite_score</code> merges its per-index temp ZSETs with <code>ZUNIONSTORE ...
-AGGREGATE SUM</code>. A member the decay Lua skips is merely <em>absent from the decay
+<code>composite_score</code> merges its per-index temp ZSETs with <code>ZUNIONSTORE ... AGGREGATE SUM</code>. A member the decay Lua skips is merely <em>absent from the decay
 arm</em> — under <code>SUM</code> its decay contribution becomes <code>0</code>, but it can still
 surface in the composite result on the strength of any other weighted arm (a
 <code>ConfidenceField</code> index, <code>co_occurrence_boost</code>, <code>similarity_boost</code>). Skipping

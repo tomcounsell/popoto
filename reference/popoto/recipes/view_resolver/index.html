@@ -3336,7 +3336,7 @@ a provenance handle, a per-entry staleness annotation, and deterministic,
 replayable resolution — a pure function over the journal parameterized by a
 plain policy dict.</p>
 <p>Per-<code>resolve()</code> I/O budget (enforced by the call-count spy test)::</p>
-<div class="highlight"><pre><span></span><code>1 assemble + &lt;=1 gate batch + &lt;=K chain reads
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>1 assemble + &lt;=1 gate batch + &lt;=K chain reads
 </code></pre></div>
 <p>The gate batch is zero when visibility resolves from already-fetched record
 fields (no reader tags); otherwise it is the single batched tag-membership
@@ -3548,8 +3548,7 @@ threshold; None when staleness is unavailable.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>{"confirmations": int, "supersedes": [keys],
-"superseded_by": key | None, "disjunct_with": [keys]}</code>.</p>
+                <p><code>{"confirmations": int, "supersedes": [keys], "superseded_by": key | None, "disjunct_with": [keys]}</code>.</p>
               </div>
             </td>
           </tr>
@@ -3890,8 +3889,7 @@ so it cannot race itself; concurrent annotations landing between
 retrieval and chain resolution are dropped with a warning via the
 chain re-check in :func:<code>resolve_entries</code> (Race 1), and replay pins a
 journal snapshot so it stays deterministic.</p>
-<p>Per-<code>resolve()</code> I/O budget: <code>1 assemble + &lt;=1 gate batch + &lt;=K
-chain reads</code>. The gate batch is zero when the reader carries no tags
+<p>Per-<code>resolve()</code> I/O budget: <code>1 assemble + &lt;=1 gate batch + &lt;=K chain reads</code>. The gate batch is zero when the reader carries no tags
 (visibility resolves from already-fetched fields); otherwise it is one
 batched tag-membership read. Back-fill pulls (capped by policy) each
 cost one further assemble.</p>
@@ -4572,8 +4570,7 @@ cost one further assemble.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Concrete <code>{"agent_id": str, "purpose": str (optional),
-"tags": [...] (optional), "tag_match": "any"|"all"}</code>.
+                <p>Concrete <code>{"agent_id": str, "purpose": str (optional), "tags": [...] (optional), "tag_match": "any"|"all"}</code>.
 None raises <code>ValueError</code> immediately (a missing reader is
 a caller bug, fail fast — not a gate decision). <code>purpose</code>
 is recorded in the sheet metadata; per-record purpose

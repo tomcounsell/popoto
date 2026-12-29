@@ -4076,8 +4076,7 @@ Redis database 0 by accident.</p>
 <p><code>--model module.path:ClassName</code> (one colon) names the model to export. The named
 module is <strong>imported</strong> to resolve the class, so this runs whatever module-level code
 the operator's model module contains — the same caution as any other Python import.
-The current working directory is added to <code>sys.path</code> first, so <code>--model
-myapp.models:Memory</code> resolves from the operator's own project root.</p>
+The current working directory is added to <code>sys.path</code> first, so <code>--model myapp.models:Memory</code> resolves from the operator's own project root.</p>
 <p><code>--filter key=value</code> (repeatable) narrows the export with an equality filter; each
 value is parsed as JSON first (so <code>0.5</code>, <code>true</code>, <code>null</code> carry their type), falling
 back to a raw string otherwise. <code>Q</code> objects and lookup operators (<code>__gte</code>, <code>__in</code>,

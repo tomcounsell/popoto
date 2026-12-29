@@ -3312,9 +3312,9 @@
         <p>JSON Lines export format for :mod:<code>popoto.transfer</code>.</p>
 <p>The on-disk format is a single manifest object on the first line followed by
 one JSON object per exported record::</p>
-<div class="highlight"><pre><span></span><code>{"popoto_export": 1, "model": "Memory", "exported_at": "...", ...}
-{"key": "Memory:abc", "values": {...}, "state": {...}, "model_state": {...}}
-{"key": "Memory:def", "values": {...}, "state": {}, "model_state": {}}
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>{"popoto_export": 1, "model": "Memory", "exported_at": "...", ...}
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>{"key": "Memory:abc", "values": {...}, "state": {...}, "model_state": {...}}
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>{"key": "Memory:def", "values": {...}, "state": {}, "model_state": {}}
 </code></pre></div>
 <p>Only the standard library is used. Values that JSON cannot represent natively
 are coerced through Popoto's existing per-type encoder registry
@@ -3803,8 +3803,7 @@ value with no diagnostic.</p>
 
         <p>Assemble the manifest object written as the export's first line.</p>
 <p><code>filter</code> and <code>matched_count</code> are deliberately separate members: a
-filter that matched nothing is <code>{"filter": "Q(x='y')", "matched_count":
-0}</code> while an empty model is <code>{"filter": null, "matched_count": 0}</code>.</p>
+filter that matched nothing is <code>{"filter": "Q(x='y')", "matched_count": 0}</code> while an empty model is <code>{"filter": null, "matched_count": 0}</code>.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>

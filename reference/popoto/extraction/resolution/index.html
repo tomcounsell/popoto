@@ -4939,15 +4939,13 @@ Approach §3b).</p>
 <code>Defaults.M4_RESOLUTION_ENABLED</code> is False, the optional
 <code>anthropic</code> package is unavailable, the client raises, or the reply
 is malformed -- maps to the degraded fallback:
-<code>Resolution(statement=verbatim, status=INDETERMINATE, references=(),
-valid_from=None, degraded=True)</code>, matching M3's fail-open contract
+<code>Resolution(statement=verbatim, status=INDETERMINATE, references=(), valid_from=None, degraded=True)</code>, matching M3's fail-open contract
 (quality loss, not corruption).</p>
 <p>An empty/whitespace candidate span is also degraded, checked here as
 defence in depth even though M3 rejects such candidates before they
 can reach this stage -- no client call is made in that case either.</p>
 <p>A reply whose <code>references</code> array is empty is a <em>legitimate,
-non-degraded</em> outcome ("nothing needed resolving"): <code>status =
-RESOLVED</code>, <code>statement == verbatim</code>, no <code>valid_from</code>.</p>
+non-degraded</em> outcome ("nothing needed resolving"): <code>status = RESOLVED</code>, <code>statement == verbatim</code>, no <code>valid_from</code>.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>

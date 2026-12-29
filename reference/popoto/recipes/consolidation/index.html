@@ -3369,12 +3369,12 @@ place this module makes a model call.</p>
 <h4 id="popoto.recipes.consolidation--how-the-recipe-finds-its-fields">How the recipe finds its fields<a class="headerlink" href="#popoto.recipes.consolidation--how-the-recipe-finds-its-fields" title="Permanent link">&para;</a></h4>
 <p>By class declaration only, the same way <code>ContextAssembler</code> finds speaker,
 time, thread and order (<code>DefaultMemory</code> declares all six)::</p>
-<div class="highlight"><pre><span></span><code>_memory_thread_field   = "thread"        # which turns belong together
-_memory_order_field    = "occurred_at"   # their order in the thread
-_memory_speaker_field  = "speaker"       # optional, rendered and copied
-_memory_time_field     = "occurred_at"   # optional, rendered and copied
-_memory_kind_field     = "memory_kind"   # "turn" (default) or "fact"
-_memory_sources_field  = "derived_from"  # keys of a fact's source turns
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>_memory_thread_field   = "thread"        # which turns belong together
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>_memory_order_field    = "occurred_at"   # their order in the thread
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>_memory_speaker_field  = "speaker"       # optional, rendered and copied
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>_memory_time_field     = "occurred_at"   # optional, rendered and copied
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>_memory_kind_field     = "memory_kind"   # "turn" (default) or "fact"
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>_memory_sources_field  = "derived_from"  # keys of a fact's source turns
 </code></pre></div>
 <p>A model that declares no kind, sources or thread field cannot be consolidated
 (<code>ValueError</code>); nothing is guessed from field names.</p>
@@ -3412,18 +3412,18 @@ an agent past its cap. An application that consolidates should raise the cap
 (<code>DefaultMemory._max_records_per_agent</code> on a subclass, or
 <code>POPOTO_DEFAULT_MEMORY_MAX_RECORDS</code>) by the number of facts it expects.</p>
 <p>Example::</p>
-<div class="highlight"><pre><span></span><code>from popoto.recipes import DefaultMemory
-from popoto.recipes.consolidation import (
-    ChatExtractionProvider, consolidate_thread,
-)
-
-def complete(prompt: str) -&gt; str:   # any chat model: OpenAI, Claude, local
-    return my_llm(prompt)
-
-result = consolidate_thread(
-    DefaultMemory, "agent-1", "session-42", ChatExtractionProvider(complete)
-)
-result.facts_written   # facts now stored beside the session's turns
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>from popoto.recipes import DefaultMemory
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>from popoto.recipes.consolidation import (
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>    ChatExtractionProvider, consolidate_thread,
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>)
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>def complete(prompt: str) -&gt; str:   # any chat model: OpenAI, Claude, local
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>    return my_llm(prompt)
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>result = consolidate_thread(
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>    DefaultMemory, "agent-1", "session-42", ChatExtractionProvider(complete)
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>)
+<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a>result.facts_written   # facts now stored beside the session's turns
 </code></pre></div>
 
 

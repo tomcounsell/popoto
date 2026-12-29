@@ -3623,8 +3623,7 @@ for example <code>kill -9</code> on every process you own. If the watchdog alone
 the tool stops the server itself when the run ends. If both die, the server
 keeps running and the copy stays on disk. Even so, it is reachable only through its unix socket,
 which sits in a <code>0700</code> directory and needs the password. After such a kill,
-look for a leftover with <code>ps -ax -o pid,command | grep 'redis-server
-unixsocket:'</code>. Stop it with <code>kill &lt;pid&gt;</code>, then remove the
+look for a leftover with <code>ps -ax -o pid,command | grep 'redis-server unixsocket:'</code>. Stop it with <code>kill &lt;pid&gt;</code>, then remove the
 <code>popoto-migrate-work-*</code> and <code>pmig-*</code> directories under <code>$TMPDIR</code>.</p>
 <p>Two read paths reach the throwaway server, and both are checked:</p>
 <ul>
@@ -3681,8 +3680,7 @@ into a scratch Postgres database, without freezing anything. Read the report
    run directory (it writes <code>run.json</code>). If step 5 used the same directory,
    it would be refused unless you passed <code>--resume</code>, so give the real run a
    fresh one.</li>
-<li><strong>Migrate.</strong> Run it without <code>--dry-run</code>, with <code>--run-dir
-   /archive/laptop-1/migration</code> and, for tamper evidence, <code>--report-key</code>
+<li><strong>Migrate.</strong> Run it without <code>--dry-run</code>, with <code>--run-dir /archive/laptop-1/migration</code> and, for tamper evidence, <code>--report-key</code>
    (see step 6). Its exit code is <code>0</code> only when verification is clean.</li>
 <li><strong>Verify.</strong> Read <code>report.txt</code>. Every check must be <code>ok</code> and the verdict
    must be <code>clean</code>. The report is sealed two ways:</li>
@@ -3690,8 +3688,7 @@ into a scratch Postgres database, without freezing anything. Read the report
      operator and time. It catches an accidental edit or a truncated copy.
      It is <strong>not</strong> tamper evidence, because anyone who edits the report can
      recompute it.</li>
-<li><code>sign_off.hmac_sha256</code> is present only when you pass <code>--report-key
-     FILE</code>. The file holds at least 16 secret bytes, for example from
+<li><code>sign_off.hmac_sha256</code> is present only when you pass <code>--report-key FILE</code>. The file holds at least 16 secret bytes, for example from
      <code>openssl rand -hex 32</code>. Without the key, nobody can recompute the HMAC
      after an edit. Keep the key file somewhere other than the archive.
      Check a report with
@@ -4214,8 +4211,7 @@ application's own counters that are not popoto models.</p>
 <p>Records load in batches (<code>--batch-size</code>, default 200). Each batch is <strong>one
 Postgres transaction</strong>:</p>
 <ol>
-<li>It takes its locks, in the backend's one lock order: any <code>(model,
-   field)</code> validity lock, then the record-key locks of every key in the
+<li>It takes its locks, in the backend's one lock order: any <code>(model, field)</code> validity lock, then the record-key locks of every key in the
    batch, in <code>_pk</code> byte order. It reads the existing rows only after that,
    so a native save cannot slip in between the merge decision and the
    write. The stream rows are locked last, at commit.</li>

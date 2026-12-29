@@ -4265,16 +4265,16 @@ the canonical vocabulary.</p>
     second instance, so a caller that knows <em>what</em> corrected a memory
     names it by setting the private <code>_superseded_by</code> attribute on the
     contradicted instance before reporting the outcome::</p>
-<div class="highlight"><pre><span></span><code>    stale._superseded_by = corrected
-    ObservationProtocol.on_context_used(
-        [stale], {stale.db_key.redis_key: "contradicted"}
-    )
-
-On a model declaring a ValidityField this closes ``stale``'s
-validity interval and writes the supersession edge to ``corrected``
-(issue #580). Without the attribute — and on every model with no
-ValidityField — ``contradicted`` behaves exactly as before. See
-``_apply_supersession``.
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>    stale._superseded_by = corrected
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    ObservationProtocol.on_context_used(
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>        [stale], {stale.db_key.redis_key: "contradicted"}
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    )
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>On a model declaring a ValidityField this closes ``stale``'s
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>validity interval and writes the supersession edge to ``corrected``
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>(issue #580). Without the attribute — and on every model with no
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>ValidityField — ``contradicted`` behaves exactly as before. See
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>``_apply_supersession``.
 </code></pre></div>
 
 

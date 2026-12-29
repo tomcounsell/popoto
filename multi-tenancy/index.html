@@ -3670,8 +3670,7 @@ with a helper that reads the current context:</p>
 string passing in application code.</p>
 <h2 id="hash-based-field-partitioning-confidencefield">Hash-based field partitioning (ConfidenceField)<a class="headerlink" href="#hash-based-field-partitioning-confidencefield" title="Permanent link">&para;</a></h2>
 <p>SortedField partitions sorted set indexes. ConfidenceField partitions its companion
-Redis hash, which stores per-member Bayesian metadata (<code>{confidence, evidence_count,
-corroborations, contradictions}</code>).</p>
+Redis hash, which stores per-member Bayesian metadata (<code>{confidence, evidence_count, corroborations, contradictions}</code>).</p>
 <p>Without partitioning, reads require <code>HGETALL</code> on a single hash containing every
 member across all tenants. With <code>partition_by</code>, each tenant gets its own hash,
 making reads O(partition_size) instead of O(total_members).</p>

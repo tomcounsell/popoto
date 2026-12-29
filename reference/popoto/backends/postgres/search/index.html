@@ -3600,8 +3600,7 @@ in the <strong>same statement</strong> as the record (plan §5 M2):</p>
     rows than <code>min(limit, rows with a vector)</code> the arm is re-run exactly
     (the recall guard, #758 D5).
 <code>ExistenceFilter</code> / <code>FrequencySketch</code>
-    <code>&lt;table&gt;__&lt;f&gt;__tok (token, _pk)</code> and <code>&lt;table&gt;__&lt;f&gt;__cnt (token,
-    count)</code>: <strong>exact</strong>. No false positives and no over-counting where
+    <code>&lt;table&gt;__&lt;f&gt;__tok (token, _pk)</code> and <code>&lt;table&gt;__&lt;f&gt;__cnt (token, count)</code>: <strong>exact</strong>. No false positives and no over-counting where
     Redis's bloom and count-min sketch allow both (a documented strictness,
     plan §1.1); the token table forgets a record on delete (cascade), the
     count table never decrements (as the sketch never does).</p>
@@ -6577,8 +6576,7 @@ one <code>bool</code> per token; <code>"count"</code>: one exact count per token
 
     <div class="doc doc-contents ">
 
-        <p>BM25, vector and decay arms fused by weighted RRF (<code>Σ w / (k +
-rank)</code>) in a statement that also returns the fused records' full
+        <p>BM25, vector and decay arms fused by weighted RRF (<code>Σ w / (k + rank)</code>) in a statement that also returns the fused records' full
 rows: <code>[(row, score)]</code>, best first, ties by <code>_pk</code> bytewise. An
 index-only count picks the vector path first; on the HNSW path the
 vector arm is its own statement (see <code>_hnsw_prefix</code>). See
@@ -8367,8 +8365,7 @@ vector. Returns how many rows it wrote.</p>
 <code>"&lt;prefix&gt;sc"(_pk, score)</code>, is the result. The query terms are the
 first parameter (<code>%s::text[]</code>, in query order).</p>
 <p>The arithmetic is BM25_SEARCH_LUA's, operation for operation, in double
-precision: <code>idf = ln((N - df + 0.5) / (df + 0.5) + 1)</code>, <code>tf_norm =
-(tf * (k1 + 1)) / (tf + k1 * (1 - b + b * dl / avgdl))</code>, and a record's
+precision: <code>idf = ln((N - df + 0.5) / (df + 0.5) + 1)</code>, <code>tf_norm = (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * dl / avgdl))</code>, and a record's
 score is the sum of <code>idf * tf_norm</code> over the query terms <strong>in query
 order</strong> (<code>sum(… ORDER BY ord)</code>), the order the script adds them in --
 so two records with the same term statistics score bit-identically and

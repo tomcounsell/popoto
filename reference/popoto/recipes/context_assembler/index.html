@@ -3747,8 +3747,7 @@ retrieval in the hybrid pull path before RRF fusion.</p>
 
     <div class="doc doc-contents ">
 
-        <p>With a <code>reranker</code>, the fused pull pool is <code>max_items *
-RERANK_CANDIDATE_MULTIPLIER</code> candidates (instead of <code>max_items * 2</code>), so the
+        <p>With a <code>reranker</code>, the fused pull pool is <code>max_items * RERANK_CANDIDATE_MULTIPLIER</code> candidates (instead of <code>max_items * 2</code>), so the
 reranker can promote a record first-stage ranking left below the cut. Only
 the pool widens: the reranked list is still cut to <code>max_items</code> and
 <code>max_tokens</code>. A magic number for tuning, not user config.</p>
@@ -5385,8 +5384,7 @@ model class's <code>_memory_order_field</code> (<code>DefaultMemory</code> decla
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Optional second-stage ranker, <code>callable(query: str,
-texts: list[str]) -&gt; sequence of float</code> (one score per text,
+                <p>Optional second-stage ranker, <code>callable(query: str, texts: list[str]) -&gt; sequence of float</code> (one score per text,
 higher is better). When set, the pull path fetches a wider fused
 pool (<code>max_items * RERANK_CANDIDATE_MULTIPLIER</code>), the reranker
 reorders it by each record's content text, and the usual

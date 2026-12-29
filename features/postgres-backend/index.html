@@ -4145,8 +4145,7 @@ both backends. What JSON lacks and msgpack has is tagged so it survives:
 <p><strong>Relationships stay lazy.</strong> The column holds the related record's key
 string. <code>filter()</code>/<code>all()</code> return it as that string; <code>get()</code>/<code>get_many()</code>
 resolve it to the related instance, exactly as the Redis read paths do.
-<code>Relationship.sample_related_keys</code> is an id-only <code>SELECT … WHERE f = $key
-ORDER BY random() LIMIT n</code>, with <code>SRANDMEMBER</code>'s count contract (negative
+<code>Relationship.sample_related_keys</code> is an id-only <code>SELECT … WHERE f = $key ORDER BY random() LIMIT n</code>, with <code>SRANDMEMBER</code>'s count contract (negative
 counts repeat).</p>
 <p><strong>Uniqueness.</strong> A <code>UniqueField</code>, <code>UniqueKeyField</code> or unique <code>Meta.indexes</code>
 tuple is checked in <code>pre_save</code> by a read through the backend, with the same
@@ -4208,8 +4207,7 @@ overrides a storage hook: <code>on_save</code>, <code>on_delete</code>, <code>fi
 <code>format_value_pre_save</code> or <code>pre_save_validate</code>. A subclass of a built-in field
 that overrides none of the five is accepted and stored as its base field. A
 model that uses one of them raises
-<code>BackendCapabilityError</code> when you declare it with <code>Meta.backend =
-"postgres"</code>, or on first use when it takes the process default.</p>
+<code>BackendCapabilityError</code> when you declare it with <code>Meta.backend = "postgres"</code>, or on first use when it takes the process default.</p>
 <h2 id="what-the-schema-looks-like">What the schema looks like<a class="headerlink" href="#what-the-schema-looks-like" title="Permanent link">&para;</a></h2>
 <p>The model above compiles to:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="ss">"popoto"</span><span class="p">.</span><span class="ss">"note"</span><span class="w"> </span><span class="p">(</span>
@@ -4915,8 +4913,7 @@ refused with <code>ValueError</code> before anything is written.
 <code>AppendOnlyMixin.hard_delete</code> removes the row (its open-claim pointer
 cascades) and clears the <code>&lt;f&gt;__supersedes</code> / <code>&lt;f&gt;__superseded_by</code> columns of
 the records that named it, the value side of the Redis chain hashes. The
-reconciler's statement-vector cache is <code>popoto_embedding_cache (model,
-member, vector)</code>, beside the entries, and <code>erase_entry</code> drops it there.
+reconciler's statement-vector cache is <code>popoto_embedding_cache (model, member, vector)</code>, beside the entries, and <code>erase_entry</code> drops it there.
 <code>JournalEntry</code> composes <code>EventStreamMixin</code>: on Postgres its mutation log is
 the backend's events table, appended in the journal write's own
 transaction (a caller's <code>transaction()</code> or <code>popoto.batch()</code> included), and the reconciler's <code>StreamConsumer</code> trigger
@@ -4935,8 +4932,7 @@ constructs and runs on a Postgres-bound process with no Redis command at all.
 journal does): the per-candidate row is a <code>decision_record</code> row under a unique
 key, the guarded terminal write (refuse a terminal write over an assembled
 <code>accept</code>) is one statement run under the row's advisory lock, the assembly
-claim is a <code>popoto_lease</code> row (<code>INSERT ... ON CONFLICT ... WHERE expires_at &lt;=
-now</code>, so a lapsed claim is takeable and a release is token-checked), and
+claim is a <code>popoto_lease</code> row (<code>INSERT ... ON CONFLICT ... WHERE expires_at &lt;= now</code>, so a lapsed claim is takeable and a release is token-checked), and
 <code>turn_summary</code> is a <code>GROUP BY</code> over the turn's rows computed on read. Every
 method has the same semantics on both backends: rows, return values, the
 guard, <code>list_pending</code> and the claim. <code>turn_summary</code> means the same thing on
@@ -5067,8 +5063,7 @@ redis-py methods and replies (<code>xadd</code>, <code>xrange</code>, <code>xrev
 <code>xtrim</code>, <code>xgroup_*</code>, <code>xreadgroup</code>, <code>xack</code>, <code>xpending</code>, <code>xpending_range</code>,
 <code>xclaim</code>, <code>xautoclaim</code>, <code>xinfo_groups</code>, <code>xinfo_consumers</code>, <code>delete</code>,
 <code>exists</code>). Errors keep Redis's message text (<code>BUSYGROUP …</code>, <code>NOGROUP …</code>;
-<code>XINFO CONSUMERS</code> answers <code>no such key</code> for a missing stream and <code>NOGROUP No
-such consumer group 'g' for key name 'k'</code> for a missing group, as Redis does)
+<code>XINFO CONSUMERS</code> answers <code>no such key</code> for a missing stream and <code>NOGROUP No such consumer group 'g' for key name 'k'</code> for a missing group, as Redis does)
 as <code>StreamCommandError</code>, and redis-py's client-side checks as
 <code>StreamDataError</code>.</p>
 <p><strong><code>StreamConsumer</code></strong> finds its backend from <code>backend=</code> or <code>model=</code>, else from
@@ -5348,8 +5343,7 @@ session count.</p>
 <p>The seeded probe, <code>scripts/probe_events_parity.py</code>, replays random sessions
 on both legs -- appends with auto and explicit ids, ranges with every bound
 form, deletes, exact trims, group create/destroy, reads (new and history,
-<code>NOACK</code>), acks, pending summaries and ranges, claims and autoclaims, <code>XINFO
-GROUPS</code> (including <code>entries-read</code> and <code>lag</code>), key deletes, a model's saves,
+<code>NOACK</code>), acks, pending summaries and ranges, claims and autoclaims, <code>XINFO GROUPS</code> (including <code>entries-read</code> and <code>lag</code>), key deletes, a model's saves,
 partial saves, deletes and rolled-back writes, and <code>StreamConsumer</code> batches
 with a failing handler (retry, reclaim, dead-letter) -- renames each leg's
 ids <code>e1, e2, …</code> in creation order, and compares every reply and error.
@@ -5407,8 +5401,7 @@ and adds a text round trip to every row a ranking scans.</p>
   the gate on Postgres too (<code>TestCyclicDecayGatingGap</code>, and the "Known
   limitations" of <a href="../validity-and-supersession/">validity and supersession</a>).
 - <code>CYCLES_MERGE_LUA</code> is part of the save's upsert: a new row takes the
-  declared cycles (baseline = the declared amplitude) and <code>last_resolved =
-  now</code>; on conflict the period, phase and baseline columns take the
+  declared cycles (baseline = the declared amplitude) and <code>last_resolved = now</code>; on conflict the period, phase and baseline columns take the
   declaration and the amplitudes merge in one sub-select --</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="n">f__cycle_amp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">array_agg</span><span class="p">(</span><span class="k">CASE</span><span class="w"> </span><span class="k">WHEN</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">o</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">THEN</span><span class="w"> </span><span class="n">d</span><span class="p">.</span><span class="n">a</span>
 <a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="w">                  </span><span class="k">WHEN</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">b</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">OR</span><span class="w"> </span><span class="p">(</span><span class="n">s</span><span class="p">.</span><span class="n">b</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">d</span><span class="p">.</span><span class="n">a</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">b</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="s1">'NaN'</span><span class="p">)</span><span class="w"> </span><span class="k">THEN</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">a</span>
@@ -5428,9 +5421,7 @@ and adds a text round trip to every row a ranking scans.</p>
   previous cycles (<code>RETURNING old.…</code>), from which the save logs #698's reset
   line, word for word as on Redis. No second statement: the merge is atomic
   with the row it belongs to.
-- <code>CYCLES_ADJUST_LUA</code> (<code>strengthen_cycle</code> / <code>weaken_cycle</code>) is one <code>UPDATE …
-  SET f__cycle_amp = coalesce((SELECT array_agg(&lt;clamp(a * factor)&gt; ORDER BY o) …), '{}')
-  WHERE f__cycle_period IS NOT NULL RETURNING …</code> behind the record's key lock; a
+- <code>CYCLES_ADJUST_LUA</code> (<code>strengthen_cycle</code> / <code>weaken_cycle</code>) is one <code>UPDATE … SET f__cycle_amp = coalesce((SELECT array_agg(&lt;clamp(a * factor)&gt; ORDER BY o) …), '{}') WHERE f__cycle_period IS NOT NULL RETURNING …</code> behind the record's key lock; a
   <code>NaN</code> amplitude passes every comparison untouched, as in Lua. The
   <code>coalesce</code> is load-bearing: <code>array_agg</code> over no rows is <code>NULL</code>, and an
   empty cycles entry must stay empty, as the script's re-pack of an empty
@@ -5462,8 +5453,7 @@ where a plain <code>::float8</code> cast raises "value out of range"
 <code>recipes/policy_cache.py</code> runs unchanged on a Postgres-bound <code>PolicyEntry</code>.</p>
 <p><strong><code>PredictionLedgerMixin</code>.</strong> The <code>$PL:{Class}:meta:{pk}</code> entry is a row of
 <code>popoto_prediction_ledger (model, member, entry jsonb, lua_packed)</code> and the
-<code>$PL:{Class}:errors:{part}</code> sorted set is <code>popoto_prediction_error (model,
-part, member, error)</code>, engine tables created on first use like the recipes' ones.
+<code>$PL:{Class}:errors:{part}</code> sorted set is <code>popoto_prediction_error (model, part, member, error)</code>, engine tables created on first use like the recipes' ones.
 <code>RESOLVE_PREDICTION_LUA</code> is one statement:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="k">WITH</span><span class="w"> </span><span class="n">r</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="p">(</span><span class="k">UPDATE</span><span class="w"> </span><span class="n">popoto_prediction_ledger</span>
 <a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="w">              </span><span class="k">SET</span><span class="w"> </span><span class="n">entry</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">entry</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">&lt;</span><span class="err">{</span><span class="n">resolved</span><span class="p">,</span><span class="w"> </span><span class="n">prediction_error</span><span class="p">,</span><span class="w"> </span><span class="n">resolution_mode</span><span class="p">,</span><span class="w"> </span><span class="n">resolved_at</span><span class="err">}</span><span class="o">&gt;</span><span class="p">,</span>
@@ -5562,8 +5552,7 @@ counts keep their Redis keys in the <code>check_indexes()</code> dict and are al
 </tr>
 </tbody>
 </table>
-<p>The first four companions name a record through <code>REFERENCES … ON DELETE
-CASCADE</code>, so popoto's own deletes never leave an orphan there. Only a load
+<p>The first four companions name a record through <code>REFERENCES … ON DELETE CASCADE</code>, so popoto's own deletes never leave an orphan there. Only a load
 or restore run with triggers disabled (<code>session_replication_role = replica</code>,
 <code>pg_restore --disable-triggers</code>, the shape a #756 copy may take) can.</p>
 <p>Edges are different, and they match Redis: an edge has no foreign key,
@@ -5668,9 +5657,7 @@ wait from hanging the call or being mistaken for an outage:</p>
 <li><strong>Every wait is bounded.</strong> <code>REINDEX</code> and <code>ANALYZE</code> run on a dedicated
    autocommit connection that is opened for the call and closed afterwards.
    It never takes a pool slot, so its session settings cannot leak to other
-   callers. That connection sets <code>lock_timeout =
-   Defaults.PG_MAINTAIN_LOCK_TIMEOUT_MS</code> (10 s) and <code>statement_timeout =
-   Defaults.PG_MAINTAIN_STATEMENT_TIMEOUT_MS</code> (30 min). The statement
+   callers. That connection sets <code>lock_timeout = Defaults.PG_MAINTAIN_LOCK_TIMEOUT_MS</code> (10 s) and <code>statement_timeout = Defaults.PG_MAINTAIN_STATEMENT_TIMEOUT_MS</code> (30 min). The statement
    timeout cancels any single statement that runs longer, so a legitimate
    <code>REINDEX</code> of a very large table (an HNSW index especially) is cancelled at
    30 min too, and a retry fails the same way: raise that default for such a
@@ -5864,8 +5851,7 @@ other filters apply in SQL. With <code>with_distances</code>, each row carries
 factor, printed with four decimals, ties to even), plus
 <code>_geo_distance_unit</code>. Rows sort by that distance after any <code>order_by</code> term
 and before the key tie-break, which is how the Redis path re-sorts its
-hydrated objects. This is <code>QueryPlan.compute</code> (<code>ComputedCol("_geo_distance",
-…)</code>).</p>
+hydrated objects. This is <code>QueryPlan.compute</code> (<code>ComputedCol("_geo_distance", …)</code>).</p>
 <p><strong>Arithmetic: plain IEEE doubles, never fused.</strong> A Postgres deployment has
 no Redis to mirror, so the port never depends on how a compiler built
 Redis: each <code>a*b + c</code> in Redis's C is evaluated as two roundings, as CPython
@@ -5932,8 +5918,7 @@ alone decide it. The <code>libm_*</code> classes are on only if some distance is
 neither model's on the probe's own libm, or if Redis reports another OS in
 <code>INFO server</code>. Against a Redis that shares the probe's arithmetic both are
 off, so any search or count that differs is undocumented. On arm64 macOS
-with Homebrew Redis the report reads <code>contracting (fma_* on), this host's
-libm (libm_* off)</code>, with 0 of 2,000 distances unexplained. On CI
+with Homebrew Redis the report reads <code>contracting (fma_* on), this host's libm (libm_* off)</code>, with 0 of 2,000 distances unexplained. On CI
 (<code>redis:7-alpine</code> against the runner's glibc Python) every position is
 plain and 129 distances are unexplained, so the result is <code>fma_*</code> off and
 <code>libm_*</code> on. <code>--libm</code> and <code>--fma</code> force either pair on or off.</p>
@@ -6056,10 +6041,7 @@ happen outside the unit -- use the model once before opening the
 transaction -- or commit the unit first. A lock held by <em>another</em> session
 cannot be refused up front, so every DDL statement popoto issues -- on a
 pooled or a dedicated connection, for model tables, validity pointer tables
-and the engine side tables alike, sync and async -- runs under <code>SET LOCAL
-lock_timeout = Defaults.PG_DDL_LOCK_TIMEOUT_MS</code> (5 s) and <code>SET LOCAL
-statement_timeout = Defaults.PG_DDL_STATEMENT_TIMEOUT_MS</code> (5 min) (<code>SET
-LOCAL</code>, so a pooled connection is never left modified). The 5 s limit bounds
+and the engine side tables alike, sync and async -- runs under <code>SET LOCAL lock_timeout = Defaults.PG_DDL_LOCK_TIMEOUT_MS</code> (5 s) and <code>SET LOCAL statement_timeout = Defaults.PG_DDL_STATEMENT_TIMEOUT_MS</code> (5 min) (<code>SET LOCAL</code>, so a pooled connection is never left modified). The 5 s limit bounds
 only the DDL statements themselves. The wait for the schema's DDL advisory
 lock, and the "is this table current?" catalog read after it, run under the
 much longer <code>Defaults.PG_DDL_SCHEMA_LOCK_TIMEOUT_MS</code> (5 min, a backstop), so
@@ -6083,8 +6065,7 @@ single DDL statement that legitimately runs longer than
 roughly 100M rows) is cancelled, and every retry would rebuild it and be
 cancelled again: raise <code>Defaults.PG_DDL_STATEMENT_TIMEOUT_MS</code> in the process
 that first uses such a table. What you issue
-yourself outside the unit while it is open -- a query inside <code>with
-transaction()</code>, a save without <code>pipeline=</code>, a nested batch -- still takes a
+yourself outside the unit while it is open -- a query inside <code>with transaction()</code>, a save without <code>pipeline=</code>, a nested batch -- still takes a
 connection of its own and sees committed state, as a Redis read inside a
 batch sees nothing queued. <code>popoto.backends.postgres.STRICT_UNIT_CONNECTION</code>
 is a debug guard (off by default; popoto's own test suite turns it on): with
@@ -6554,8 +6535,7 @@ it hands them the batch's unit of work.)</p>
 <a id="__codelineno-30-10" name="__codelineno-30-10" href="#__codelineno-30-10"></a><span class="n">s</span><span class="o">.</span><span class="n">_ttl</span> <span class="o">=</span> <span class="mi">60</span>                   <span class="c1"># or an instance override, as on Redis</span>
 <a id="__codelineno-30-11" name="__codelineno-30-11" href="#__codelineno-30-11"></a><span class="n">s</span><span class="o">.</span><span class="n">save</span><span class="p">()</span>
 </code></pre></div>
-<p>A <code>Meta.ttl</code> model's table has one more engine column, <code>_expires_at double
-precision</code> (epoch seconds; <code>NULL</code> never expires), with a partial B-tree on
+<p>A <code>Meta.ttl</code> model's table has one more engine column, <code>_expires_at double precision</code> (epoch seconds; <code>NULL</code> never expires), with a partial B-tree on
 the rows that set it. A model without <code>Meta.ttl</code> gets neither, and none of
 the SQL below: its tables and plans are exactly what they were.</p>
 <p><strong>Writes.</strong> A save sets <code>_expires_at</code> from the instance, as the Redis save
@@ -6696,8 +6676,7 @@ that outlives its loop (<code>asyncio.run()</code> returned before <code>async_e
 is rolled back as the loop shuts down, and its connection is closed at the
 socket by the next pool lookup or <code>close_pools()</code>. A later <code>reset()</code> of it
 is a no-op.</p>
-<p><strong>Concurrent transactions are per task.</strong> Two tasks' <code>async with
-transaction()</code> blocks that write the same records wait on each other's
+<p><strong>Concurrent transactions are per task.</strong> Two tasks' <code>async with transaction()</code> blocks that write the same records wait on each other's
 record locks like two threads do; the refusal of a write that waits on a
 lock its <em>own</em> open transaction holds (<a href="#popotobatch-m5"><code>popoto.batch()</code></a>)
 is per task. More concurrent transactions than <code>PG_POOL_MAX_SIZE</code> queue for
@@ -6717,8 +6696,7 @@ the loop thread, with the loop running, not in a worker thread. Two
 consequences:</p>
 <ul>
 <li>A hook that calls <code>asyncio.run()</code> (or <code>loop.run_until_complete()</code>) now
-  raises <code>RuntimeError: asyncio.run() cannot be called from a running event
-  loop</code>. <code>asyncio.get_running_loop()</code> succeeds inside a hook, so a hook that branches on it sees a loop.</li>
+  raises <code>RuntimeError: asyncio.run() cannot be called from a running event loop</code>. <code>asyncio.get_running_loop()</code> succeeds inside a hook, so a hook that branches on it sees a loop.</li>
 <li>A hook that blocks (<code>time.sleep</code>, <code>requests</code>, a sync client of another
   service) blocks the whole loop for that long, not one worker thread.</li>
 </ul>
@@ -7516,8 +7494,7 @@ spell it <code>NULL</code> vs <code>'Infinity'</code>. So the interval follows t
 <code>composite_score</code>'s mask, <code>ValidityField.resolve_excluded_keys</code>, the
 assembler -- is <code>invalid_at &lt;= as_of OR valid_from &gt; as_of</code>, with an absent end
 never excluding, as one <code>WHERE</code> term on the row. <code>filter(validity__as_of=t)</code>
-and <code>resolve_valid_keys</code> are the whitelist, <code>valid_from &lt;= t AND invalid_at &gt;
-t</code>, both ends present; <code>__current=False</code> is the members of either index that
+and <code>resolve_valid_keys</code> are the whitelist, <code>valid_from &lt;= t AND invalid_at &gt; t</code>, both ends present; <code>__current=False</code> is the members of either index that
 are not valid now. The #631 POC's 17-row table (<code>tests/test_validity_parity.py</code>)
 holds on both backends.</p>
 <p><strong><code>supersede</code></strong> is <code>SUPERSEDE_LUA</code> phase for phase, in one transaction:</p>

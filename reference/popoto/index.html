@@ -8322,11 +8322,11 @@ than failure:</p>
 </li>
 </ol>
 <p>Repair path — assigning a value clears the quarantine::</p>
-<div class="highlight"><pre><span></span><code>obj = MyModel.query.get(name="Alice")
-obj._corrupt_fields          # {'bio': b'$IndexF:MyModel:status:active'}
-obj.save()                   # raises CorruptFieldError
-obj.bio = "recovered text"   # clears the quarantine
-obj.save()                   # succeeds; the row is clean
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>obj = MyModel.query.get(name="Alice")
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>obj._corrupt_fields          # {'bio': b'$IndexF:MyModel:status:active'}
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>obj.save()                   # raises CorruptFieldError
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>obj.bio = "recovered text"   # clears the quarantine
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>obj.save()                   # succeeds; the row is clean
 </code></pre></div>
 <p>Set <code>POPOTO_DECODE_QUARANTINE_DISABLE=1</code> to restore the pre-#573 reader,
 which raises the underlying decode exception for every corrupt field.</p>
@@ -8873,12 +8873,12 @@ potentially orphaning references. This exception prevents accidental
 identity changes.</p>
 <p>To intentionally migrate a key, use <code>save(migrate_key=True)</code>.</p>
 <p>Example::</p>
-<div class="highlight"><pre><span></span><code>instance = MyModel.query.get(name="old_name")
-instance.name = "new_name"
-instance.save()  # Raises KeyMutationError
-
-# Intentional migration:
-instance.save(migrate_key=True)  # Succeeds
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>instance = MyModel.query.get(name="old_name")
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>instance.name = "new_name"
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>instance.save()  # Raises KeyMutationError
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a># Intentional migration:
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>instance.save(migrate_key=True)  # Succeeds
 </code></pre></div>
 
 
@@ -16897,8 +16897,7 @@ the decay curve. When None, base score is 1.0.</p>
 (issue #491). <code>None</code> (default) auto-detects a single
 <code>ConfidenceField</code> on the model; a <code>str</code> names one explicitly;
 <code>False</code> disables modulation for this field. Modulation is also
-globally disabled by <code>Defaults.DECAY_CONFIDENCE_MODULATION_ENABLED
-= False</code>, which needs no model-code edit (deploy-level kill
+globally disabled by <code>Defaults.DECAY_CONFIDENCE_MODULATION_ENABLED = False</code>, which needs no model-code edit (deploy-level kill
 switch). Every disabled path is a byte-identical no-op.</p>
               </div>
             </td>
@@ -17327,8 +17326,7 @@ Inherited from SortedFieldMixin.</p>
 existed, every <code>EVAL</code> of a decay script was assembled by a caller --
 <code>models/query.py</code> and <code>recipes/context_assembler.py</code> each held their
 own copy of both layouts, four copies in total of a mapping whose
-misapplication corrupts silently rather than erroring (see the <code>do not
-"unify" them</code> note inside :data:<code>DECAY_SCORE_LUA</code>).</p>
+misapplication corrupts silently rather than erroring (see the <code>do not "unify" them</code> note inside :data:<code>DECAY_SCORE_LUA</code>).</p>
 <p>The two layouts are deliberately <strong>not</strong> unified into a single body with
 a flag. :class:<code>CyclicDecayField</code> overrides this method with its own,
 so neither implementation contains an index it must not use: this one
@@ -17730,8 +17728,8 @@ an effective rate per call).</p>
 
         <p>Mixin that adds read access tracking to any Model.</p>
 <p>Add this as a base class alongside Model to enable read tracking:</p>
-<div class="highlight"><pre><span></span><code>class MyModel(AccessTrackerMixin, Model):
-    ...
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>class MyModel(AccessTrackerMixin, Model):
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    ...
 </code></pre></div>
 
 
@@ -20231,8 +20229,8 @@ Popoto's ModelBase metaclass, which requires public attributes to be Fields.</p>
         <p>Model mixin enforcing write-once records and refusing deletes.</p>
 <p>Compose it ahead of <code>Model</code> (and ahead of any other save-gating mixin
 whose work should not run for a write that is going to be refused)::</p>
-<div class="highlight"><pre><span></span><code>class JournalEntry(AppendOnlyMixin, NeverRecordMixin, Model):
-    ...
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>class JournalEntry(AppendOnlyMixin, NeverRecordMixin, Model):
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    ...
 </code></pre></div>
 
 
@@ -21680,12 +21678,12 @@ subclass. The write filter is a scalar salience score with one
 scoring in the documented pattern; a firewall is a boolean content
 predicate with a tombstone side effect. Different shape, different slot.</p>
 <p>Usage::</p>
-<div class="highlight"><pre><span></span><code>class Memory(NeverRecordMixin, Model):
-    content = StringField()
-
-Memory(content="my key is sk-ant-api03-AAAA...").save()  # -&gt; False
-
-Memory.never_record_counts()   # {"credential_prefix": 1}
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>class Memory(NeverRecordMixin, Model):
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    content = StringField()
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>Memory(content="my key is sk-ant-api03-AAAA...").save()  # -&gt; False
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>Memory.never_record_counts()   # {"credential_prefix": 1}
 </code></pre></div>
 <p>:class:<code>~popoto.recipes.default_memory.DefaultMemory</code> carries this mixin
 already, so the batteries-included path and the Claude Code / Codex
@@ -24692,8 +24690,7 @@ Inherited from SortedFieldMixin.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>{"cycles": [[period, amplitude, phase], ...],
-"pressure": {"rate": float, "last_resolved": float}}</code></p>
+                <p><code>{"cycles": [[period, amplitude, phase], ...], "pressure": {"rate": float, "last_resolved": float}}</code></p>
               </div>
             </td>
           </tr>
@@ -41250,8 +41247,8 @@ interaction yields weight 2.0.</p>
 
         <p>Central registry of tunable behavioral constants (Category 1).</p>
 <p>Override any constant before model definition or at runtime::</p>
-<div class="highlight"><pre><span></span><code>from popoto.fields.constants import Defaults
-Defaults.DECAY_RATE = 0.3
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>from popoto.fields.constants import Defaults
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>Defaults.DECAY_RATE = 0.3
 </code></pre></div>
 <p>Constants are grouped by the primitive that owns them. Primitives
 read from <code>Defaults</code> at import time (module-level aliases) or at
@@ -43270,16 +43267,16 @@ the canonical vocabulary.</p>
     second instance, so a caller that knows <em>what</em> corrected a memory
     names it by setting the private <code>_superseded_by</code> attribute on the
     contradicted instance before reporting the outcome::</p>
-<div class="highlight"><pre><span></span><code>    stale._superseded_by = corrected
-    ObservationProtocol.on_context_used(
-        [stale], {stale.db_key.redis_key: "contradicted"}
-    )
-
-On a model declaring a ValidityField this closes ``stale``'s
-validity interval and writes the supersession edge to ``corrected``
-(issue #580). Without the attribute — and on every model with no
-ValidityField — ``contradicted`` behaves exactly as before. See
-``_apply_supersession``.
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>    stale._superseded_by = corrected
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    ObservationProtocol.on_context_used(
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>        [stale], {stale.db_key.redis_key: "contradicted"}
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    )
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>On a model declaring a ValidityField this closes ``stale``'s
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>validity interval and writes the supersession edge to ``corrected``
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>(issue #580). Without the attribute — and on every model with no
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>ValidityField — ``contradicted`` behaves exactly as before. See
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>``_apply_supersession``.
 </code></pre></div>
 
 
@@ -44612,9 +44609,9 @@ TTL: default 3600s (1 hour). Unresolved proposals treated as deferred.</p>
 
         <p>Bitemporal validity interval for each record of a model.</p>
 <p>Declared as a plain field::</p>
-<div class="highlight"><pre><span></span><code>class Fact(Model):
-    fact_id = KeyField()
-    validity = ValidityField()
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>class Fact(Model):
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    fact_id = KeyField()
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    validity = ValidityField()
 </code></pre></div>
 <p>The stored field value is the record's valid-from epoch (a <code>float</code>); the
 interval state itself lives in the six derived Redis keys documented in the
@@ -47330,8 +47327,7 @@ the pointer would leave the next supersession on that identity closing
 nothing and writing no chain link, while still repointing the pointer
 at the newcomer -- orphaning the incumbent open forever. Gating is
 subtractive (see :meth:<code>resolve_valid_keys</code>), so that orphan stays
-fully retrievable: the same silent resurrection <code>roundtrip_policy =
-"carry"</code> exists to prevent, deferred by one supersession.</p>
+fully retrievable: the same silent resurrection <code>roundtrip_policy = "carry"</code> exists to prevent, deferred by one supersession.</p>
 <p>Capturing the pointers costs a <code>SCAN</code> of <code>{prefix}:open:*</code> per
 record (see :meth:<code>find_open_pointers_for_member</code>) because the digest
 is opaque and there is no record -&gt; digest reverse lookup. Export is
@@ -52993,12 +52989,12 @@ this used to return <code>None</code>. Nothing is written on this path.</p>
 <details class="note" open>
   <summary>Note</summary>
   <p>A same-pipeline successor now works and is the recommended spelling::</p>
-<div class="highlight"><pre><span></span><code>pipe = popoto.get_redis().pipeline()
-new.save(pipeline=pipe)
-SupersessionProtocol.invalidate(
-    old, superseded_by=new, pipeline=pipe
-)
-pipe.execute()
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pipe = popoto.get_redis().pipeline()
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>new.save(pipeline=pipe)
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>SupersessionProtocol.invalidate(
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    old, superseded_by=new, pipeline=pipe
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>)
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>pipe.execute()
 </code></pre></div>
 </details>
 
@@ -83557,33 +83553,33 @@ reference detection.  Callers should not pass this directly.</p>
 
 <p><span class="doc-section-title">Examples:</span></p>
     <p>Basic usage -- all fields, relationships as redis_key strings::</p>
-<div class="highlight"><pre><span></span><code>user = User(email="alice@example.com", name="Alice")
-user.to_dict()
-# {'email': 'alice@example.com', 'name': 'Alice'}
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>user = User(email="alice@example.com", name="Alice")
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>user.to_dict()
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a># {'email': 'alice@example.com', 'name': 'Alice'}
 </code></pre></div>
 <p>With include/exclude filtering::</p>
-<div class="highlight"><pre><span></span><code>user.to_dict(include={'email'})
-# {'email': 'alice@example.com'}
-
-user.to_dict(exclude={'name'})
-# {'email': 'alice@example.com'}
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>user.to_dict(include={'email'})
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a># {'email': 'alice@example.com'}
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>user.to_dict(exclude={'name'})
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a># {'email': 'alice@example.com'}
 </code></pre></div>
 <p>Expanding relationships into nested dicts::</p>
-<div class="highlight"><pre><span></span><code>class Author(Model):
-    name = KeyField()
-
-class Book(Model):
-    title = KeyField()
-    author = Relationship(model=Author)
-
-book.to_dict(relationships=True)
-# {'title': 'Hobbit', 'author': {'name': 'Tolkien'}}
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>class Author(Model):
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>    name = KeyField()
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>class Book(Model):
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>    title = KeyField()
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    author = Relationship(model=Author)
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>book.to_dict(relationships=True)
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a># {'title': 'Hobbit', 'author': {'name': 'Tolkien'}}
 </code></pre></div>
 <p>Circular reference protection::</p>
-<div class="highlight"><pre><span></span><code># When two models reference each other, the second occurrence
-# is serialised as the redis_key string to break the cycle.
-a.to_dict(relationships=True)
-# {'friend': {'friend': 'Person:a'}}
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a># When two models reference each other, the second occurrence
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a># is serialised as the redis_key string to break the cycle.
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>a.to_dict(relationships=True)
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a># {'friend': {'friend': 'Person:a'}}
 </code></pre></div>
 
 
@@ -91381,14 +91377,14 @@ building up complex messages across multiple method calls.</p>
 <details class="example" open>
   <summary>Example</summary>
   <p>Basic standalone publisher::</p>
-<div class="highlight"><pre><span></span><code>publisher = Publisher(channel_name="price_updates")
-publisher.publish({"symbol": "AAPL", "price": 150.25})
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>publisher = Publisher(channel_name="price_updates")
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>publisher.publish({"symbol": "AAPL", "price": 150.25})
 </code></pre></div>
 <p>Mixin with Model for automatic save notifications::</p>
-<div class="highlight"><pre><span></span><code>class Order(popoto.Model, Publisher):
-    def save(self, **kwargs):
-        super().save(**kwargs)
-        self.publish({"event": "order_created", "id": self.db_key})
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>class Order(popoto.Model, Publisher):
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>    def save(self, **kwargs):
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>        super().save(**kwargs)
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>        self.publish({"event": "order_created", "id": self.db_key})
 </code></pre></div>
 </details>
 
@@ -91976,13 +91972,13 @@ provided nor set on the instance).</p>
 <details class="example" open>
   <summary>Example</summary>
   <p>Immediate publish::</p>
-<div class="highlight"><pre><span></span><code>publisher.publish({"event": "updated", "value": 42})
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>publisher.publish({"event": "updated", "value": 42})
 </code></pre></div>
 <p>Atomic save-and-publish with pipeline::</p>
-<div class="highlight"><pre><span></span><code>pipeline = redis_conn.pipeline()
-model.save(pipeline=pipeline)
-model.publish({"saved": True}, pipeline=pipeline)
-pipeline.execute()  # Both operations succeed or fail together
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>pipeline = redis_conn.pipeline()
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>model.save(pipeline=pipeline)
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>model.publish({"saved": True}, pipeline=pipeline)
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>pipeline.execute()  # Both operations succeed or fail together
 </code></pre></div>
 </details>
 
@@ -92252,11 +92248,11 @@ subscriber to react to events from different sources.</p>
   <summary>Example</summary>
   <p>class OrderSubscriber(Subscriber):
     sub_channel_names = ['new_orders', 'order_updates']</p>
-<div class="highlight"><pre><span></span><code>def handle(self, channel, data):
-    if channel == 'new_orders':
-        process_new_order(data)
-    else:
-        update_order(data)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>def handle(self, channel, data):
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    if channel == 'new_orders':
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>        process_new_order(data)
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    else:
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>        update_order(data)
 </code></pre></div>
 </details>
 
@@ -94263,8 +94259,7 @@ model class's <code>_memory_order_field</code> (<code>DefaultMemory</code> decla
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Optional second-stage ranker, <code>callable(query: str,
-texts: list[str]) -&gt; sequence of float</code> (one score per text,
+                <p>Optional second-stage ranker, <code>callable(query: str, texts: list[str]) -&gt; sequence of float</code> (one score per text,
 higher is better). When set, the pull path fetches a wider fused
 pool (<code>max_items * RERANK_CANDIDATE_MULTIPLIER</code>), the reranker
 reorders it by each record's content text, and the usual
@@ -102094,8 +102089,7 @@ timestamp.</p>
     <div class="doc doc-contents ">
 
         <p>Fraction of injected-and-labeled memories that were acted on.</p>
-<p>Returns <code>{injected, labeled, pending, acted, acted_rate,
-acted_or_used_rate, by_rank}</code> where <code>by_rank</code> maps rank -&gt; that
+<p>Returns <code>{injected, labeled, pending, acted, acted_rate, acted_or_used_rate, by_rank}</code> where <code>by_rank</code> maps rank -&gt; that
 rank's acted_rate over labeled injections.</p>
 
 
@@ -108361,9 +108355,9 @@ redirect reports to your own project instead.</p>
       </tbody>
     </table>
         <p>Example::</p>
-<div class="highlight"><pre><span></span><code>import popoto
-
-popoto.enable_error_reporting()
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>import popoto
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>popoto.enable_error_reporting()
 </code></pre></div>
 
 

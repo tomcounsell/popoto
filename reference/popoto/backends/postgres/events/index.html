@@ -3881,8 +3881,7 @@ are refused here with :class:<code>StreamIdOutOfRange</code> (no clock reaches t
 
 
         <p>What the server would have replied with an error: the Postgres twin of
-redis-py's <code>ResponseError</code>, with Redis's message text (<code>BUSYGROUP
-Consumer Group name already exists</code>, <code>NOGROUP No such key ...</code>), so
+redis-py's <code>ResponseError</code>, with Redis's message text (<code>BUSYGROUP Consumer Group name already exists</code>, <code>NOGROUP No such key ...</code>), so
 code matching on the text keeps working. The type differs: the Postgres
 backend never imports <code>redis</code> (a documented divergence).</p>
 
@@ -7820,8 +7819,7 @@ right now is passed over, as if already claimed.</p>
 
         <p><code>XAUTOCLAIM</code>, scanning the pending list from <code>start_id</code> as
 Redis does (at most <code>count * 10</code> entries looked at, <code>count</code>
-claimed or reported deleted). Replies <code>[next_cursor, claimed,
-deleted]</code> (<code>claimed</code> ids alone with <code>justid</code>, as redis-py
+claimed or reported deleted). Replies <code>[next_cursor, claimed, deleted]</code> (<code>claimed</code> ids alone with <code>justid</code>, as redis-py
 returns it). Rows are taken <code>FOR UPDATE SKIP LOCKED</code>.</p>
 
 

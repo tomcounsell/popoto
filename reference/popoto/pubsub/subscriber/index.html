@@ -3318,9 +3318,9 @@ flow through channels, triggering cascading indicator calculations.</p>
   <summary>Usage Example</summary>
   <p>class PriceAlertSubscriber(Subscriber):
     sub_channel_names = ['PriceStorage']</p>
-<div class="highlight"><pre><span></span><code>def handle(self, channel, data):
-    if data['price'] &gt; self.threshold:
-        send_alert(f"Price crossed {self.threshold}")
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>def handle(self, channel, data):
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    if data['price'] &gt; self.threshold:
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>        send_alert(f"Price crossed {self.threshold}")
 </code></pre></div>
 <h3 id="popoto.pubsub.subscriber--in-your-event-loop">In your event loop:<a class="headerlink" href="#popoto.pubsub.subscriber--in-your-event-loop" title="Permanent link">&para;</a></h3>
 <p>subscriber = PriceAlertSubscriber()
@@ -3499,11 +3499,11 @@ subscriber to react to events from different sources.</p>
   <summary>Example</summary>
   <p>class OrderSubscriber(Subscriber):
     sub_channel_names = ['new_orders', 'order_updates']</p>
-<div class="highlight"><pre><span></span><code>def handle(self, channel, data):
-    if channel == 'new_orders':
-        process_new_order(data)
-    else:
-        update_order(data)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>def handle(self, channel, data):
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    if channel == 'new_orders':
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>        process_new_order(data)
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    else:
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>        update_order(data)
 </code></pre></div>
 </details>
 

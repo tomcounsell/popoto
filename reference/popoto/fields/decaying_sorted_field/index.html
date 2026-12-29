@@ -3439,8 +3439,7 @@ the decay curve. When None, base score is 1.0.</p>
 (issue #491). <code>None</code> (default) auto-detects a single
 <code>ConfidenceField</code> on the model; a <code>str</code> names one explicitly;
 <code>False</code> disables modulation for this field. Modulation is also
-globally disabled by <code>Defaults.DECAY_CONFIDENCE_MODULATION_ENABLED
-= False</code>, which needs no model-code edit (deploy-level kill
+globally disabled by <code>Defaults.DECAY_CONFIDENCE_MODULATION_ENABLED = False</code>, which needs no model-code edit (deploy-level kill
 switch). Every disabled path is a byte-identical no-op.</p>
               </div>
             </td>
@@ -3869,8 +3868,7 @@ Inherited from SortedFieldMixin.</p>
 existed, every <code>EVAL</code> of a decay script was assembled by a caller --
 <code>models/query.py</code> and <code>recipes/context_assembler.py</code> each held their
 own copy of both layouts, four copies in total of a mapping whose
-misapplication corrupts silently rather than erroring (see the <code>do not
-"unify" them</code> note inside :data:<code>DECAY_SCORE_LUA</code>).</p>
+misapplication corrupts silently rather than erroring (see the <code>do not "unify" them</code> note inside :data:<code>DECAY_SCORE_LUA</code>).</p>
 <p>The two layouts are deliberately <strong>not</strong> unified into a single body with
 a flag. :class:<code>CyclicDecayField</code> overrides this method with its own,
 so neither implementation contains an index it must not use: this one
