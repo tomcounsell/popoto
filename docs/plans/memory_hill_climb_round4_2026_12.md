@@ -56,11 +56,13 @@ the city, "no memory states a future job" when the traits are present. (b) is
 the answer prompt's "Use only the memories as your source of facts" meeting a
 question that needs general knowledge plus the memories.
 
-**One retrieval gap found in code.** `DefaultMemory.content_bm25` indexes
-`content` only, and the reranker scores `content` only. A speaker's name is
-never searchable: "what might Alex's job be" cannot match Alex's own messages
-("I just got promoted at the clinic") through the name. Any user who stores
-conversations with `speaker` set has this gap.
+**One ranking gap found in code.** `DefaultMemory.content_bm25` indexes
+`content` only, and the reranker scores `content` only
+(`context_assembler.py:2100`). A speaker's name never reaches ranking: "what
+might Alex's job be" cannot prefer Alex's own messages ("I just got promoted
+at the clinic") over others' messages that mention the clinic. Any user who
+stores conversations with `speaker` set has this gap. Step 2 closes it in the
+reranker only; the index stays as it is (see step 2 for why).
 
 ## Fixed for the round
 
@@ -86,18 +88,29 @@ conversations with `speaker` set has this gap.
   cat 1 + cat 3 (378), via `--question-type`. Confirmation is the full datasets
   (500 / 1,540), which re-answers these questions and adds every other
   category. Because the target-category questions are shared, the confirmation
-  is a fresh model draw on the same questions, not held-out data; to keep the
-  winner's curse small each step declares at most three arms here, before any
-  is run.
+  is a fresh model draw on the same questions, not held-out data. Both calls
+  run at temperature 0 (`judge.py:57`), so that redraw is close to a repeat:
+  round 2's identical-run pair still flipped 2.0% (LME) / 4.3% (LoCoMo) of
+  labels (reasoning is pinned `minimal`, not off), but a full run confirms
+  little about the target category beyond what the iteration run showed.
+- **Selection on the same data, handled in the rule.** Each step names one
+  **preferred arm** below, before anything runs. Only the preferred arm is
+  judged first. A second arm is judged only if the preferred one does not
+  land, and it lands under a stricter rule (below). The delivery states
+  plainly that each target-category gain was selected and measured on the
+  same questions.
 - **Noise, re-measured on today's setup.** Step 0 runs the round-3 final
   configuration twice on the full datasets (identical runs). The noise floor
   used for landing is the larger of that measured overall swing and the brief's
   0.7 (LoCoMo) / 2.0 (LME); per-category flip rates come from the same pair.
 - **Lands when** the full-dataset run, paired against the current baseline
   on the same cache, gains on a target category named below (paired 95%
-  interval clear of zero and above that category's measured identical-run
-  swing) or on overall beyond both its interval and the noise floor; and no
-  other category and neither overall falls with its interval clear of zero.
+  interval clear of zero, and the gain larger than that category's
+  identical-run swing from step 0) or on overall beyond both its interval
+  and the noise floor; and no other category and neither overall falls with
+  its interval clear of zero. A **second arm** of a step needs a 97.5%
+  interval clear of zero (Bonferroni for two looks) and a gain larger than
+  twice the category's identical-run swing. A third arm is never run.
   Otherwise reported with its numbers and removed with its tests; no dead
   option ships.
 - Each gain labelled **popoto** (a user installs and turns it on) or
@@ -151,29 +164,41 @@ rebuilt from the round-3 plan's step-2 spec, which stands:
   key, not text (round 3's text order existed only for the harness cache).
 - Harness: `--observe`, replies cached on disk by content hash beside the
   consolidation cache.
-- **Arms:** (a) observation text; (b) observation text plus its source facts'
-  turns that fit the budget. Both under the baseline token budget.
+- **Arms:** (a) **preferred**: observation text; (b) observation text plus
+  its source facts' turns that fit the budget. Both under the baseline token
+  budget.
 
-### 2. Speaker-searchable memories (popoto)
+### 2. The reranker sees who said it (popoto)
 
 **Targets, named now:** LoCoMo cat 3 and cat 1. (LME speakers are "user" /
 "assistant", so LME should not move; checked, not counted.)
 
-- `BM25Field(source=...)` accepts a tuple of field names; the indexed document
-  is their values joined with a space, unset values skipped. A single string
-  behaves byte-identically to today.
-- `DefaultMemory.content_bm25 = BM25Field(source=("speaker", "content"))`.
-  Records saved before the change keep their old index entry until re-saved;
-  retrieval over a mixed index still works (the docs say so, and say re-saving
-  reindexes). A user who never sets `speaker` gets exactly today's index.
-- The reranker sees `"Speaker: text"` when the model declares a speaker field
-  and the record has one (the same prefix the content format renders, without
-  the date).
-- **Free first:** a retrieval-only coverage run on LoCoMo cat 1 + 3 (cached
-  facts, no LLM calls) for (a) BM25 only, (b) reranker text only, (c) both. A
-  judged arm runs only for an arm whose context evidence coverage on cat 3 or
-  cat 1 rises; if none does, the step is reported from the coverage numbers and
-  removed without spend.
+- When the model declares a speaker field (`_memory_speaker_field`, as
+  `DefaultMemory` does) and a record has one set, the reranker scores
+  `"Speaker: text"` (the prefix the content format already renders, without
+  the date). Otherwise it scores the plain text, exactly as today. No stored
+  data, index or backend changes.
+- **Why not the search index.** Making `BM25Field(source=...)` take several
+  fields was the first design; five readers take `source` as one field name:
+  the assembler's text-field choice (`context_assembler.py:1806-1813`, then
+  `:2100` for rerank and rendering), Postgres' per-field layout and
+  `_source_text` (`backends/postgres/search.py:266, :435`, used at `:707-709`
+  and `maintain.py:295`), the partial-update reindex test (`search.py:707`,
+  which would miss a speaker-only change), and the migration tool's BM25 check
+  (`migrate_redis_to_postgres/__init__.py:3012`). Changing `DefaultMemory`'s
+  index would also mark every Postgres row saved before it as drifted for
+  `maintain.py`'s rebuild. That is a larger change across both backends,
+  worth it only if speaker-aware ranking shows a gain at all; the reranker
+  change measures that first, for a fraction of the risk. Index-level speaker
+  search is out of scope for this round and named as the follow-up if step 2
+  lands.
+- **Free first, on the baseline current then** (after step 1 if it landed, so
+  observation records are in the pool): a retrieval-only coverage run on
+  LoCoMo cat 1 + 3 (cached facts and observations, no LLM calls), current
+  baseline vs speaker-aware rerank. The judged arm (the only arm, so
+  preferred) runs only if context evidence coverage on cat 3 or cat 1 rises;
+  otherwise the step is reported from the coverage numbers and removed without
+  spend.
 
 ### 3. Context grouped by conversation (popoto)
 
@@ -186,8 +211,8 @@ rank order.
   are emitted grouped by `thread`, turns in thread order within a group, groups
   separated by a blank line. Records without a thread form a last group in rank
   order. False: byte-identical to today.
-- **Arms:** (a) groups in the rank order of their best record; (b) groups in
-  date order. Round 1's oldest-first rendering (-7.5 temporal on the subset)
+- **Arms:** (a) **preferred**: groups in the rank order of their best
+  record; (b) groups in date order. Round 1's oldest-first rendering (-7.5 temporal on the subset)
   was bundled with a query time window and never measured alone; (b) is that
   measurement, and temporal-reasoning is watched for the same drop.
 
@@ -203,8 +228,14 @@ rank order.
   likely, give the likeliest answer the memories support and say it is a guess
   rather than declining. Written from failure class (b) above, never from
   question text.
-- Runs last so the popoto-only score is reported before it. Labelled harness in
-  every table. If it lands, `docs/features/context-assembler.md`'s recommended
+- One arm (preferred). Runs last so the popoto-only score is reported
+  before it. Labelled harness in every table. The after table against
+  Hindsight carries two popoto columns, **popoto (memory changes only)** and
+  **popoto + inference prompt**, because Hindsight's figures come from its
+  own prompting and the prompt change is not a memory change. Since it would
+  also change the prompt `docs/features/context-assembler.md` recommends to
+  every user, the docs change ships only if it lands, and the docs say what
+  it changes (the model may use general knowledge to interpret memories). If it lands, `docs/features/context-assembler.md`'s recommended
   prompt gets the same change and the climb uses it from then on.
 
 ## Landing: one PR per improvement
@@ -236,8 +267,8 @@ that runs inside `save()` automatically; a PyPI release; real-use testing
 
 ## Stakes
 
-New opt-in recipe and assembler options and a changed default index on
-`DefaultMemory` reach every popoto user, and these numbers decide whether Tom
+New opt-in recipe and assembler options, and what the reranker sees for
+`DefaultMemory` records with a speaker, reach every popoto user, and these numbers decide whether Tom
 starts real-use testing against Hindsight, so a wrong or unfair number costs
 more than a slow one.
 
@@ -257,14 +288,13 @@ more than a slow one.
   per-agent cap eviction follows the existing rule; no LLM call unless
   `observe_entities` is called; the harness cache key changes when the prompt
   changes; every cache test uses a `tmp_path` root.
-- Step 2: a single-string `source` indexes byte-identically to today (stored
-  index keys compared); a tuple indexes both fields, skips an unset one, and a
-  query on the speaker's name finds that speaker's record whose content lacks
-  the name; re-saving a record indexed under the old source reindexes it;
-  another agent's records never match; `DefaultMemory` with `speaker` unset
-  indexes exactly as before; the reranker receives `"Speaker: text"` only when
-  a speaker field is declared and set, plain text otherwise; a model with its
-  own field named `speaker` but no declaration is unaffected.
+- Step 2: with `DefaultMemory` and `speaker` set, the reranker receives
+  `"Speaker: text"`; with `speaker` unset, or a model declaring no speaker
+  field (including one with its own field named `speaker` but no
+  `_memory_speaker_field`), it receives the plain text as today; rendering of
+  the context is unchanged; no reranker: byte-identical; a fact or
+  observation record (no speaker) gets plain text; stored records and index
+  keys are unchanged before and after assembly.
 - Step 3: `group_by_thread=False` byte-identical; true groups by thread with
   thread order inside, both group orders as specified, thread-less records
   last in rank order, the same record set and token total as ungrouped, no
@@ -282,10 +312,22 @@ After each step: target-category and overall scores on both datasets with
 paired interval and measured noise, popoto or harness, the step's spend and
 the running total. The delivery carries the per-category table against
 Hindsight before and after, the popoto-only score before step 4, every arm
-tried with its numbers, and total spend.
+tried with its numbers (preferred or second arm, and that the target gain
+was selected on the same questions), and total spend.
 
 ## Loops
 
 Critique: 1 (the method decides which numbers Tom sees, and step 1 retries a
-dropped idea). Review: 1 (new public options and a changed default index on
-`DefaultMemory`).
+dropped idea). Review: 1 (new public options in the consolidation recipe and the
+assembler).
+
+## Revision 1 (critique)
+
+Step 2 no longer changes `BM25Field` or `DefaultMemory`'s index: five readers
+take `source` as one field and Postgres would see old rows as drifted; it
+becomes speaker-aware reranking, measured first, with index-level search the
+named follow-up. Its coverage check runs on whatever baseline is current then.
+One preferred arm per step, a stricter rule for a second arm, no third; the
+delivery says target gains were selected on the same questions (temperature 0
+makes the full-run redraw close to a repeat). The Hindsight table shows popoto
+with and without the inference prompt.
