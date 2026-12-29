@@ -27,60 +27,97 @@ did not fit the budget. This run is that check. No popoto code changes.
 
 ## Budget and cost estimate
 
-Live balance is read from OpenRouter's credits endpoint before the first call
-and before each category (2026-12-29 figure: credit 20.14, used 12.56, about
-$7.58 left; Tom has added nothing). Spendable = live remaining - $0.50 margin.
+The budget is the account balance, so every estimate uses the **key usage
+delta**, which runs above the per-call `usage.cost` sum in every committed
+artifact (LME subset base 0.311 vs 0.355, LME subset rerank 0.084 vs 0.377,
+LoCoMo full rerank 0.508 vs 1.250, round-2 LME full 8.86 vs 9.63).
 
-Per-unit costs from committed artifacts:
-- Answer + judge: round 3 LME subset rerank arm, `judge_usage.cost_usd`
-  $0.084 for 150 questions = ~$0.0006 per question per arm; two arms over 500
-  questions ~ $0.60.
-- Consolidation: round 2 paid ~$12.2 for 23,443 LME sessions = ~$0.00052 per
-  session. With ~15,500 sessions uncached, the remainder is ~$8.1.
+Per-unit costs (key-delta basis):
+- Answer + judge: $0.0025 per question per arm (LME subset rerank arm,
+  $0.377 / 150, the highest LME figure). Two arms x 500 = ~$2.5.
+- Consolidation: round 2's key delta gives ~$0.00055 per LME session. Uncached
+  sessions: ~16,400 (round 3's outcome; round 2's run had 23,854 LME threads,
+  ~7,100 cached from the subset) = ~$9.0.
 
-Full run estimate ~$8.7 > ~$7.08 spendable, so the full set does not fit
-unless the live balance is higher than the brief says. Therefore the run goes
-**category by category, in order of Hindsight's lead**, each category's
-baseline and rerank arm together:
+**Full run estimate: ~$11.5 against $7.58 left. It does not fit.** About $5
+of work can run; that buys roughly one to two categories, starting with
+multi-session.
 
+Gate, before each category:
+- Read the live balance from OpenRouter's credits endpoint (`limit_remaining`
+  on the key and account credits minus usage; the lower wins), after waiting
+  for usage to settle: two reads 5 minutes apart that agree, after the
+  previous category's last call.
+- Dry count that category's uncached sessions (cache misses computed with the
+  harness's own consolidation prompt builder and `CachedComplete` key, in a
+  scratch script under the workspace, not committed).
+- Estimate = misses x per-session cost + 2 x n x $0.0025, the per-session
+  cost replaced by the live key-delta figure once the first category gives
+  one.
+- Margin = max($1.00, 15% of the estimate). Start the category only if
+  estimate + margin <= live remaining. The harness has no mid-category stop,
+  so a category is never started on a guess that it might fit; round 3 once
+  ran an account $0.13 negative.
+- If the live balance shows the full set fits with that margin, run all six
+  as one 500-question run per arm instead.
+
+Order, by Hindsight's lead:
 1. multi-session (133; popoto 69.9 vs Hindsight 79.7 / 81.2 / 87.2)
 2. temporal-reasoning (133; 82.7 vs 79.7 / 85.7 / 91.0)
 3. knowledge-update (78; 93.6 vs 84.6 / 92.3 / 94.9)
 4. single-session-preference (30; 83.3 vs 66.7 / 86.7 / 80.0)
-5. single-session-user (70), 6. single-session-assistant (56) (popoto level or
-   ahead).
+5. single-session-user (70), 6. single-session-assistant (56).
 
-Before each category: count its uncached sessions (dry count of cache misses
-using the harness's own prompt builder and `CachedComplete` key, in a scratch
-script under the workspace, not committed), estimate = misses x measured
-per-session cost (round 2's figure until the first category gives a live one)
-+ 2 x n x $0.0006. Start the category only if the estimate fits spendable
-balance; otherwise stop and report what ran. If the live balance shows the full
-set fits, run the six as one 500-question run per arm instead. Spend is
-measured per call (`usage.cost`) and reconciled with the key's usage delta;
-the consolidation pass's cost is reported separately from answer + judge.
-
-Mid-run exhaustion (402s) makes that category's artifact unusable: it is not
+Mid-run exhaustion (any 402) makes that category's artifacts unusable: not
 scored or reported as a result, only as spend.
+
+## Mechanism
+
+Per category, values as in the dataset metadata (`multi-session`,
+`temporal-reasoning`, `knowledge-update`, `single-session-preference`,
+`single-session-user`, `single-session-assistant`):
+
+```bash
+POPOTO_BENCH_DB=15 REDIS_URL=redis://localhost:6379/15 \
+  python -m tests.benchmarks.run_external --dataset longmemeval-s --judged \
+  --judge-workers 8 --neighbours 1 --models muse-ember-1.1 --consolidate \
+  --question-type multi-session --output <dir>/base_multi-session
+# then the rerank arm, budget from that category's own baseline:
+  ... --question-type multi-session --rerank \
+  --token-budget-from <dir>/base_multi-session/<artifact>.json \
+  --output <dir>/rerank_multi-session
+python -m tests.benchmarks.hill_climb compare BASE.json RERANK.json
+```
+
+The baseline consolidates the category's uncached sessions into the shared
+cache; the rerank arm then hits the cache for every session.
+
+Combining: if more than one category runs, a scratch script merges the
+`questions` rows of each arm's category artifacts into one artifact per arm
+(`compare` reads only `questions`, keyed by `item_id`), and `hill_climb compare`
+runs once on the merged pair, giving per-category and combined paired
+results. That merged pair is the full-dataset score with and without the
+reranker only when all six categories ran; otherwise it is a combined score
+over the named categories. Round 2's 84.8 is a different cache: shown beside,
+never paired.
 
 ## Scoring and what lands
 
-- Each category: baseline vs rerank on the same cache, paired difference with
-  95% interval (`python -m tests.benchmarks.hill_climb compare`), context
-  tokens per arm checked equal-or-lower.
-- Overall: only if all six categories ran; otherwise a combined score over the
-  categories run, labelled as such, never called the full-dataset score.
-  Round 2's 84.8 is a different cache and is shown beside, not paired.
+- Each category: paired difference with its 95% interval; rerank context
+  tokens equal or below the baseline's.
+- **A category's gain counts** when its paired 95% interval excludes zero.
+  The 2.0-point noise floor was measured on overall (150-question subset) and
+  applies to overall only; it is not applied to a category.
+- **The reranker helps on LME** when multi-session (the target named in round
+  3's plan before its subset run) gains with its interval clear of zero, or,
+  if all six ran, overall gains beyond both its interval and 2.0; and no
+  category or overall falls with its interval clear of zero.
 - Side-by-side table per category against Hindsight's self-reported figures
-  (from the round-3 plan, their judge differs; marked self-reported).
-- **Gain clears the noise** = paired interval clear of zero and gain > 2.0 on
-  overall (full run only) or on multi-session (the target category named in
-  round 3's plan before its subset run), with no category falling beyond its
-  interval. Labelled popoto (a user turns the reranker on).
-- Either way the branch carries result files and docs, no code. If it clears:
-  docs say the reranker helps on LME and by how much. If not: docs say it did
-  not help on LME (or which categories were not run and why). The kernel
-  merges on green CI.
+  (their judge differs; marked self-reported).
+- Either way the branch carries result files and docs, no code. If it helps,
+  the docs say so and by how much (labelled popoto: a user turns the reranker
+  on); if not, they say it did not help on LME. Categories not run are named
+  with what they would cost. The kernel merges on green CI.
 
 ## Deliverables
 
@@ -108,7 +145,8 @@ plain statement of what the rest would cost).
 - No code, so no new unit tests. The docs tests still run:
   `pytest tests/test_docs_redis_url.py` and the benchmark docs/artifact tests
   (`pytest tests/benchmarks -q`) on DB 15, plus `black --check src/ tests/`.
-- Run checks: each artifact has `n_errors == 0`, judge `cost_complete: true`,
+- Run checks: the balance gate figures (estimate, margin, live remaining) are
+  recorded in the Outcome for each category started or skipped; each artifact has `n_errors == 0`, judge `cost_complete: true`,
   zero 402s, 133/133 (etc.) questions scored, rerank arm `token_budget_from`
   set and mean context tokens <= baseline's; DB 0 key count unchanged; `git
   grep` for the key prefix `sk-or-` over the diff returns nothing.
