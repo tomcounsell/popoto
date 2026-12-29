@@ -61,6 +61,7 @@ from ..fields.sorted_field_mixin import SortedFieldMixin
 from ..fields.geo_field import GeoField
 from ..fields.relationship import Relationship
 from ..redis_db import get_REDIS_DB, run_lua
+from ..batch import Batch
 from ..backends import (
     BACKEND_NAMES,
     ModelSpec,
@@ -136,8 +137,6 @@ def _joined_batch(pipeline: Any, uow: Any) -> bool:
     """Whether ``uow`` is the Postgres unit a ``popoto.batch()`` ``pipeline``
     joined (#759 M5): the write ran in the batch's transaction, and the
     caller gets the batch back, as a queued Redis write returns it."""
-    from ..batch import Batch
-
     return isinstance(pipeline, Batch) and uow is not None and uow.pipeline is None
 
 
@@ -1684,6 +1683,30 @@ class Model(metaclass=ModelBase):
         _validate_names = (
             update_fields if update_fields is not None else self._meta.fields.keys()
         )
+        # Check every constraint before any of this save's writes are queued.
+        # The key field hooks record claims only as their SADDs are queued.
+        if isinstance(pipeline, Batch) and pipeline._unique_key_owners:
+            for field_name in self._meta.key_field_names:
+                field = self._meta.fields[field_name]
+                if not field.unique:
+                    continue
+                value = getattr(self, field_name)
+                index = DB_key(
+                    field.get_special_use_field_db_key(self, field_name), value
+                )
+                owner = pipeline._unique_key_owners.get(index.redis_key)
+                if owner is None or owner == self.db_key.redis_key:
+                    continue
+                if migrate_key and owner == self._redis_key:
+                    continue
+                message = (
+                    f"Unique constraint violated: {field_name}={value} "
+                    f"already exists on another instance"
+                )
+                if ignore_errors:
+                    logger.error(message)
+                    return pipeline
+                raise ModelException(message)
         for field_name in _validate_names:
             self._meta.fields[field_name].pre_save_validate(
                 self,

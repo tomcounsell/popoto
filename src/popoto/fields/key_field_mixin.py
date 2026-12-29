@@ -59,6 +59,7 @@ from datetime import date, datetime, time
 from typing import TYPE_CHECKING
 import redis.client
 import logging
+from ..batch import Batch
 from ..models.db_key import DB_key
 from ..exceptions import ModelException
 from ..models.query import QueryException
@@ -314,9 +315,17 @@ class KeyFieldMixin:
             cls.get_special_use_field_db_key(model_instance, field_name), field_value
         )
         if pipeline:
-            return pipeline.sadd(
-                unique_set_key.redis_key, model_instance.db_key.redis_key
-            )
+            member_key = model_instance.db_key.redis_key
+            result = pipeline.sadd(unique_set_key.redis_key, member_key)
+            if (
+                isinstance(result, Batch)
+                and len(model_instance._meta.key_field_names) > 1
+                and model_instance._meta.fields[field_name].unique
+            ):
+                if result._unique_key_owners is None:
+                    result._unique_key_owners = {}
+                result._unique_key_owners[unique_set_key.redis_key] = member_key
+            return result
         else:
             return get_REDIS_DB().sadd(
                 unique_set_key.redis_key, model_instance.db_key.redis_key
@@ -370,7 +379,15 @@ class KeyFieldMixin:
         # Use saved_redis_key if provided, otherwise fall back to current db_key
         member_key = kwargs.get("saved_redis_key", model_instance.db_key.redis_key)
         if pipeline:
-            return pipeline.srem(unique_set_key.redis_key, member_key)
+            result = pipeline.srem(unique_set_key.redis_key, member_key)
+            if (
+                isinstance(result, Batch)
+                and result._unique_key_owners
+                and result._unique_key_owners.get(unique_set_key.redis_key)
+                == member_key
+            ):
+                del result._unique_key_owners[unique_set_key.redis_key]
+            return result
         else:
             return get_REDIS_DB().srem(unique_set_key.redis_key, member_key)
 
