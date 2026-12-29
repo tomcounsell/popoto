@@ -154,3 +154,40 @@ plain statement of what the rest would cost).
   partially run); a category with consolidation cache hits only (the subset's
   questions) costs answer + judge only; the docs numbers are read from the
   committed artifacts, not retyped from logs.
+
+## Outcome (2026-12-29)
+
+**The reranker helps on full LongMemEval-S: 84.6 -> 89.2, +4.6 [+2.2, +7.0]**
+(500/500 scored, both arms on the same regenerated facts; rerank arm capped at
+the baseline's per-question tokens; mean context 8,966 -> 7,519). Multi-session
+67.7 -> 75.9, +8.3 [+2.4, +14.2]. Per category and against Hindsight:
+`docs/benchmarks.md`, round 3. Compare output:
+`tests/benchmarks/results/external/hill_climb_2026_12_round3/lme_full/compare_baseline_vs_rerank.txt`.
+Fresh baseline vs round 2's 84.8: -0.2 [-1.7, +1.3].
+
+Gate record (account remaining = total_credits - total_usage):
+
+| Category | uncached sessions (dry count) | estimate + margin | remaining at start | started |
+|---|---:|---:|---:|---|
+| multi-session | 4,362 | $3.07 + $1.00 | $7.58 (then $7.20 on restart) | yes |
+| temporal-reasoning | 4,379 | $2.36 + $1.00 | $5.19 (two reads 5 min apart) | yes |
+| remaining four, one run per arm | 7,765 (15 shared with temporal) | ~$4.1 + $1.00 | $27.82 | yes |
+
+Departures:
+- The first multi-session baseline was killed at question 20 when the build
+  turn ended (a background process does not outlive the turn); its 698 paid
+  consolidations stayed in the cache. Every later arm ran inside the turn.
+- The account's credit rose from $20.14 to $45.14 between the temporal
+  baseline and its rerank arm (not added by this task), so the last four
+  categories fitted and ran as one 234-question run per arm instead of four.
+- Usage rose $0.011 in a 5-minute window with no run of ours going: someone
+  else used the team key, so `key_usage_delta_usd` per artifact includes some
+  outside use. Per-session cost from the measured figures: ~$0.0005.
+- Drift check against the round-3 subset baseline: 40/40, 40/40 and 69/70
+  shared questions kept their labels.
+- Three of 23,854 threads failed consolidation (unparseable cached reply), the
+  same in both arms.
+
+Spend: account usage 12.562 -> 21.516, **$8.95**: about $8.3 consolidation,
+$0.6 answers and judging over both arms. Per-call sums: $0.37 (interrupted) +
+$8.28 (baseline arms) + $0.29 (rerank arms).

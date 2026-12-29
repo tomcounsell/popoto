@@ -1,0 +1,7 @@
+overall                      n=500   0.846 -> 0.892  diff +0.046 [+0.022, +0.070]  +31/-8  flips 0.078
+  knowledge-update           n=78    0.936 -> 0.974  diff +0.038 [-0.004, +0.081]  +3/-0  flips 0.038
+  multi-session              n=133   0.677 -> 0.759  diff +0.083 [+0.024, +0.142]  +14/-3  flips 0.128
+  single-session-assistant   n=56    1.000 -> 0.982  diff -0.018 [-0.052, +0.017]  +0/-1  flips 0.018
+  single-session-preference  n=30    0.800 -> 0.900  diff +0.100 [-0.042, +0.242]  +4/-1  flips 0.167
+  single-session-user        n=70    0.986 -> 0.986  diff +0.000 [+0.000, +0.000]  +0/-0  flips 0.000
+  temporal-reasoning         n=133   0.835 -> 0.887  diff +0.053 [+0.000, +0.105]  +10/-3  flips 0.098

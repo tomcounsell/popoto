@@ -421,6 +421,10 @@ fit with margin. Observations were removed from this branch (plan: no dead
 option ships); the build with them is kept on branch
 `valor/ccff9a68-observations` for a later LongMemEval run.
 
+Follow-up (2026-12-29): the full LongMemEval-S check ran; the reranker lifts it
+84.6 -> 89.2 (+4.6 [+2.2, +7.0]; multi-session +8.3). See
+`docs/plans/memory_hill_climb_round3_lme_full_2026_12.md`.
+
 Departure: the subset noise pair was not re-run (budget); the round-2 noise
 floor (0.7 LoCoMo / 2.0 LME) is used. Same-date facts are ordered by text in
 the observation recipe (so the harness cache could hit); removed with it.
