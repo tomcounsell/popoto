@@ -164,3 +164,10 @@ unchanged facts makes no call; changed facts replace exactly the observations
 `ObservationState` lists; a failure writes nothing. Observations count toward
 the per-agent cap like facts. Call it after consolidating, when an agent's
 facts have changed (end of day, say); nothing runs it automatically.
+
+Measured (December 2026, Muse Ember answers and judge, reranker on, each
+question's context capped at the baseline's size): LongMemEval-S 88.2 / 89.0
+on two baseline runs to 91.0 with observations, and its multi-session
+questions ("how many ...", "how much in total ...") 73.7 / 74.4 to 82.0;
+LoCoMo unchanged at 84.9. Writing them cost about $0.0005 per conversation
+history on that model. See the round-4 section of the benchmarks page.
