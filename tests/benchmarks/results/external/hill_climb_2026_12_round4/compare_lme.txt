@@ -1,0 +1,24 @@
+== base_a vs base_b (identical runs)
+overall                      n=500   0.882 -> 0.890  diff +0.008 [-0.003, +0.019]  +6/-2  flips 0.016
+  knowledge-update           n=78    0.962 -> 0.962  diff +0.000 [-0.035, +0.035]  +1/-1  flips 0.026
+  multi-session              n=133   0.737 -> 0.744  diff +0.007 [-0.018, +0.033]  +2/-1  flips 0.023
+  single-session-assistant   n=56    1.000 -> 1.000  diff +0.000 [+0.000, +0.000]  +0/-0  flips 0.000
+  single-session-preference  n=30    0.900 -> 0.900  diff +0.000 [+0.000, +0.000]  +0/-0  flips 0.000
+  single-session-user        n=70    0.986 -> 0.986  diff +0.000 [+0.000, +0.000]  +0/-0  flips 0.000
+  temporal-reasoning         n=133   0.872 -> 0.895  diff +0.023 [-0.003, +0.048]  +3/-0  flips 0.023
+== base_a vs observe
+overall                      n=500   0.882 -> 0.910  diff +0.028 [+0.011, +0.045]  +17/-3  flips 0.040
+  knowledge-update           n=78    0.962 -> 0.962  diff +0.000 [-0.035, +0.035]  +1/-1  flips 0.026
+  multi-session              n=133   0.737 -> 0.820  diff +0.083 [+0.032, +0.134]  +12/-1  flips 0.098
+  single-session-assistant   n=56    1.000 -> 1.000  diff +0.000 [+0.000, +0.000]  +0/-0  flips 0.000
+  single-session-preference  n=30    0.900 -> 0.900  diff +0.000 [+0.000, +0.000]  +0/-0  flips 0.000
+  single-session-user        n=70    0.986 -> 1.000  diff +0.014 [-0.013, +0.042]  +1/-0  flips 0.014
+  temporal-reasoning         n=133   0.872 -> 0.887  diff +0.015 [-0.014, +0.044]  +3/-1  flips 0.030
+== base_b vs observe
+overall                      n=500   0.890 -> 0.910  diff +0.020 [+0.004, +0.036]  +14/-4  flips 0.036
+  knowledge-update           n=78    0.962 -> 0.962  diff +0.000 [-0.035, +0.035]  +1/-1  flips 0.026
+  multi-session              n=133   0.744 -> 0.820  diff +0.075 [+0.026, +0.125]  +11/-1  flips 0.090
+  single-session-assistant   n=56    1.000 -> 1.000  diff +0.000 [+0.000, +0.000]  +0/-0  flips 0.000
+  single-session-preference  n=30    0.900 -> 0.900  diff +0.000 [+0.000, +0.000]  +0/-0  flips 0.000
+  single-session-user        n=70    0.986 -> 1.000  diff +0.014 [-0.013, +0.042]  +1/-0  flips 0.014
+  temporal-reasoning         n=133   0.895 -> 0.887  diff -0.007 [-0.033, +0.018]  +1/-2  flips 0.023
