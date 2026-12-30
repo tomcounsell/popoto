@@ -1048,6 +1048,36 @@ category falls beyond its interval. Mean context 7,301 tokens against about
 | 4 single fact (841) | 89.3 | 89.5 | 89.7 | 91.0 / 93.7 / 95.1 |
 | overall (1,540) | 84.0 | 84.9 | 84.9 | 83.2 / 85.7 / 89.6 |
 
+**Step 4, an answer prompt that allows inference** (`--answer-prompt
+inference`: general knowledge may interpret the memories; "what is likely"
+questions get a marked guess instead of a refusal). Source of the gain: the
+harness prompt, which [the context assembler docs](features/context-assembler.md)
+now recommend; it is not a change to popoto's memory, so both popoto columns
+are shown.
+
+| LoCoMo category (n) | popoto, memory changes only | popoto + inference prompt | Hindsight OSS-20B / OSS-120B / Gemini-3 |
+|---|---:|---:|---|
+| 1 cross-session lists (282) | 79.4 | 79.8 | 74.1 / 76.8 / 86.2 |
+| 2 temporal (321) | 85.7 | 86.3 | 76.3 / 79.4 / 83.8 |
+| 3 inference about a person (96) | 56.2 | **65.6** | 64.6 / 62.5 / 70.8 |
+| 4 single fact (841) | 89.7 | 90.7 | 91.0 / 93.7 / 95.1 |
+| overall (1,540) | 84.9 | **86.2** | 83.2 / 85.7 / 89.6 |
+
+Paired: person inference +9.4 [+3.5, +15.2] (9 fixed, none broken), overall
++1.4 [+0.5, +2.3]. LongMemEval-S with the same prompt: 91.0 -> 91.2 (+0.2
+[-0.8, +1.2]); multi-session 82.0 -> 81.2, preference 90.0 -> 96.7, no category
+outside its interval.
+
+| LongMemEval-S category (n) | popoto, memory changes only | popoto + inference prompt | Hindsight OSS-20B / OSS-120B / Gemini-3 |
+|---|---:|---:|---|
+| multi-session (133) | 82.0 | 81.2 | 79.7 / 81.2 / 87.2 |
+| temporal-reasoning (133) | 88.7 | 88.7 | 79.7 / 85.7 / 91.0 |
+| knowledge-update (78) | 96.2 | 96.2 | 84.6 / 92.3 / 94.9 |
+| single-session-preference (30) | 90.0 | 96.7 | 66.7 / 86.7 / 80.0 |
+| single-session-user (70) | 100.0 | 100.0 | 95.7 / 100.0 / 97.1 |
+| single-session-assistant (56) | 100.0 | 100.0 | 94.6 / 98.2 / 96.4 |
+| overall (500) | 91.0 | 91.2 | 83.6 / 89.0 / 91.4 |
+
 Tried and not kept (numbers in `.../hill_climb_2026_12_round4/not_landed/`):
 the reranker scoring `"Speaker: text"` (LoCoMo 85.7: more gold evidence in the
 context on lists and person inference, but neither category's score moved:
