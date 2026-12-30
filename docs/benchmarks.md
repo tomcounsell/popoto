@@ -1011,6 +1011,56 @@ python -m tests.benchmarks.hill_climb rejudge RUN.json OUT.json --models gpt-oss
 python -m tests.benchmarks.hill_climb rejudge RUN.json OUT.json --models gpt-oss-120b-judge --protocol lme-official
 ```
 
+#### Round 4: multi-session and inference about a person (December 2026)
+
+Same model pair (`--models muse-ember-1.1`), consolidation and reranker on,
+`--neighbours 1`, every arm's context capped at the baseline's per-question
+token count. "Before" is today's setup run twice (identical runs, to measure
+noise: LongMemEval-S moved 0.8 overall and 0.7 on multi-session between them;
+LoCoMo's 96 person-inference questions moved up to 5.2 across runs).
+
+**Step 1, observations** (`observe_entities`, one running note per person or
+topic from the facts of every conversation). Source of the gain: popoto.
+
+| LongMemEval-S category (n) | before (two runs) | after | Hindsight OSS-20B / OSS-120B / Gemini-3 |
+|---|---:|---:|---|
+| multi-session (133) | 73.7 / 74.4 | **82.0** | 79.7 / 81.2 / 87.2 |
+| temporal-reasoning (133) | 87.2 / 89.5 | 88.7 | 79.7 / 85.7 / 91.0 |
+| knowledge-update (78) | 96.2 / 96.2 | 96.2 | 84.6 / 92.3 / 94.9 |
+| single-session-preference (30) | 90.0 / 90.0 | 90.0 | 66.7 / 86.7 / 80.0 |
+| single-session-user (70) | 98.6 / 98.6 | 100.0 | 95.7 / 100.0 / 97.1 |
+| single-session-assistant (56) | 100.0 / 100.0 | 100.0 | 94.6 / 98.2 / 96.4 |
+| overall (500) | 88.2 / 89.0 | **91.0** | 83.6 / 89.0 / 91.4 |
+
+Paired: overall +2.8 [+1.1, +4.5] and +2.0 [+0.4, +3.6] against the two
+baseline runs, multi-session +8.3 [+3.2, +13.4] and +7.5 [+2.6, +12.5]; no
+category falls beyond its interval. Mean context 7,301 tokens against about
+7,500. On LoCoMo the notes change nothing measurable (84.9 -> 84.9; lists
++1.7, person inference -4.2 [-9.9, +1.5], inside its swing). Compare outputs:
+`tests/benchmarks/results/external/hill_climb_2026_12_round4/compare_lme.txt`,
+`compare_locomo.txt`.
+
+| LoCoMo category (n) | round 3 | before | step 1 | Hindsight OSS-20B / OSS-120B / Gemini-3 |
+|---|---:|---:|---:|---|
+| 1 cross-session lists (282) | 75.5 | 77.7 | 79.4 | 74.1 / 76.8 / 86.2 |
+| 2 temporal (321) | 86.0 | 86.3 | 85.7 | 76.3 / 79.4 / 83.8 |
+| 3 inference about a person (96) | 56.2 | 60.4 | 56.2 | 64.6 / 62.5 / 70.8 |
+| 4 single fact (841) | 89.3 | 89.5 | 89.7 | 91.0 / 93.7 / 95.1 |
+| overall (1,540) | 84.0 | 84.9 | 84.9 | 83.2 / 85.7 / 89.6 |
+
+Tried and not kept (numbers in `.../hill_climb_2026_12_round4/not_landed/`):
+the reranker scoring `"Speaker: text"` (LoCoMo 85.7: more gold evidence in the
+context on lists and person inference, but neither category's score moved:
++0.0 and +2.1 [-3.7, +7.8]); and the context laid out one conversation at a
+time, groups by best match or oldest first (LongMemEval-S multi-session 79.7
+and 81.2 against 82.0).
+
+Hindsight's figures are self-reported ("Hindsight is 20/20", arXiv:2512.12818v1)
+and judged by gpt-oss-120b; ours by Muse Ember on the Mem0 prompt. Each
+target-category gain was selected and measured on the same questions (the
+full run re-asks the iteration questions at temperature 0), so read the
+intervals, not the third decimal.
+
 #### Earlier result: judged accuracy 0.36 on a two-dialogue subset
 
 **LoCoMo, lexical retrieval, judged answer accuracy: 0.3636.** Scored items
