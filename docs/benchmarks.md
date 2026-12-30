@@ -998,7 +998,9 @@ LoCoMo subset), and one running note per person or topic built from the facts
 across sessions, after Hindsight's "observations" (LoCoMo subset +0.3, lists
 0.0; LongMemEval subset -0.7, multi-session +5.0 [-1.8, +11.7]). The notes are
 not in popoto: their one promising result was inside the noise and has not been
-run on the full LongMemEval set. Spend: $7.98 in total ($4.47 then $3.51 on a
+run on the full LongMemEval set. (Round 4, below, ran them on the full set,
+where multi-session rose 73.7 / 74.4 to 82.0, and they are now in popoto as
+`observe_entities`.) Spend: $7.98 in total ($4.47 then $3.51 on a
 second OpenRouter account), all measured per call. Artifacts: `tests/benchmarks/results/external/hill_climb_2026_12_round3/`.
 
 ```bash
