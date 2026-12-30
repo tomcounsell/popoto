@@ -17,6 +17,7 @@ from .memory_telemetry import (
 )
 from .policy_cache import PolicyEntry, compute_fingerprint, update_q_value
 from .provenance_journal import AnnotationResult, JournalEntry, ProvenanceJournal
+from .relevance import LLMRelevanceJudge, RelevanceJudgeError, find_relevant
 from .subconscious_memory import SubconsciousMemory
 from .trajectory_memory import TrajectoryMemory
 from .view_resolver import BeliefSheet, BeliefSheetResolver, Claim
@@ -32,16 +33,19 @@ __all__ = [
     "ContextAssembler",
     "DefaultMemory",
     "JournalEntry",
+    "LLMRelevanceJudge",
     "LifecycleState",
     "MemoryLifecycle",
     "PolicyEntry",
     "ProvenanceJournal",
+    "RelevanceJudgeError",
     "RetrievalQuality",
     "SubconsciousMemory",
     "TelemetryAnalyzer",
     "TelemetryRecorder",
     "TrajectoryMemory",
     "compute_fingerprint",
+    "find_relevant",
     "report_outcomes",
     "update_q_value",
 ]

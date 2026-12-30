@@ -244,6 +244,12 @@ class TestDefaultsSync:
             "PG_VECTOR_EXACT_MAX",
             "PG_HNSW_EF_SEARCH",
             "PG_RECALL_ARM_DEPTH",
+            # popoto.recipes.relevance reads these at call time
+            "RELEVANCE_POOL",
+            "RELEVANCE_MIN_GRADE",
+            "RELEVANCE_LIMIT",
+            "RELEVANCE_CANDIDATE_CHARS",
+            "RELEVANCE_CONTEXT_CHARS",
             "PG_BACKFILL_BATCH",
             "PG_BACKFILL_BUDGET_SECONDS",
             # Postgres TTL reaper (#759 M5): read from Defaults when a write

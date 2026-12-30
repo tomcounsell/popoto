@@ -359,6 +359,7 @@ class Backend(Protocol):
         limit: int,
         where: Optional[Predicate] = None,
         min_score: Optional[float] = None,
+        allowed: Optional[Collection[RecordId]] = None,
     ) -> Scored: ...
 
     def keyword_search(

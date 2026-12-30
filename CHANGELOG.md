@@ -7,7 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-31
+
 ### Added
+
+- Relevant recall (`popoto.recipes.relevance`, Postgres only): search on
+  meaning, showing only what a reply needs. `find_relevant(model, message,
+  judge=...)` fuses BM25 and the vector arm through `recall()` over the
+  caller's candidates. `LLMRelevanceJudge(complete)`, built on any `prompt ->
+  text` chat model, then grades every candidate 0 to 3 in one call. At most
+  three grade-3 records come back, and often none. On Valor's live-recall
+  test (100 real chat turns, judged blind), 71% of what it showed was
+  relevant, against 16% for BM25 plus the cross-encoder. Cost is about $0.001
+  per message with Claude Haiku 5.5 as the judge. The judge is also a
+  `ContextAssembler` reranker on either backend, where it reorders but drops
+  nothing. New `Defaults`: `RELEVANCE_POOL`, `RELEVANCE_MIN_GRADE`,
+  `RELEVANCE_LIMIT`, `RELEVANCE_CANDIDATE_CHARS` and
+  `RELEVANCE_CONTEXT_CHARS`.
+- `allowed=` on Postgres `recall()` (and `Query.recall()`) and on the
+  backend's `vector_search()`: a caller's own candidate keys, as a hard
+  restriction on every arm's domain with no top-N window. `Query.recall()`
+  also takes `extra_arms=`, already-ranked key lists fused by RRF.
 
 - Observations (`popoto.recipes.consolidation.observe_entities`): one running
   note per person or topic, written from an agent's facts across all threads,
@@ -42,6 +62,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   provider and records each call's cost; a frozen development subset and a
   paired comparison tool; a reference answer prompt; LongMemEval's official
   judge reported alongside the headline (`--official-judge`).
+
+### Fixed
+
+- Postgres `recall()` on the HNSW path applied the `ValidityField` gate only
+  after the vector arm's top-`PG_RECALL_ARM_DEPTH` cut, so closed records
+  nearer the query could push a valid record out of the arm. The arm now ranks
+  within the full recall condition.
 
 ### Changed
 

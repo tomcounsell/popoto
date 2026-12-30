@@ -473,6 +473,34 @@ def _cond_text(
     return (_strip_where(sql) or "TRUE"), params
 
 
+def _allowed_keys(items: Any) -> list[str]:
+    """Record keys for ``allowed=`` and ``extra_arms``: strings as given,
+    ``RecordId``s by ``canonical``, model instances by their ``db_key``."""
+    out = []
+    for item in items:
+        if isinstance(item, str):
+            out.append(item)
+        elif hasattr(item, "canonical"):
+            out.append(str(item.canonical))
+        elif hasattr(item, "db_key"):
+            out.append(item.db_key.redis_key)
+        else:
+            out.append(str(item))
+    return out
+
+
+def _and_allowed(
+    cond: str, cond_params: list[Any], keys: list[str]
+) -> tuple[str, list[Any]]:
+    """``cond`` restricted to the records keyed ``keys``: a predicate on the
+    record table's ``_pk``, so it bounds the domain of whatever ranks over
+    ``cond`` -- never a filter applied after a top-N window."""
+    clause = '"_pk" = ANY(%s::text[])'
+    if cond == "TRUE" and not cond_params:
+        return clause, [keys]
+    return f"({cond}) AND {clause}", list(cond_params) + [keys]
+
+
 # -- writes -------------------------------------------------------------------
 
 
@@ -1347,19 +1375,38 @@ class SearchMixin:
         limit: int,
         where: Optional[Predicate] = None,
         min_score: Optional[float] = None,
+        allowed: Optional[Any] = None,
     ) -> Scored:
         """Cosine similarity ``1 - (v <=> q)``, best first, positive only
         (Redis's ``score > 0`` filter), ties by ``_pk`` bytewise. Exact at or
         below ``Defaults.PG_VECTOR_EXACT_MAX`` rows with a vector among those
-        ``where`` matches, HNSW above it with the recall guard."""
+        ``where`` matches, HNSW above it with the recall guard.
+
+        ``allowed`` (record ids or key strings; ``None`` = every record)
+        restricts the search to those records: it is part of the predicate
+        every path ranks over -- the count, the HNSW statement and the exact
+        scan -- so an allowed record is found however far down the whole
+        model's ranking it sits. An empty ``allowed`` returns ``[]``."""
         ts, _layout = self._layout(spec)
+        cond: Optional[tuple[str, list[Any]]] = None
+        scope_key = _scope_key_of(ts, where)
+        if allowed is not None:
+            keys = _allowed_keys(allowed)
+            if not keys:
+                return []
+            base_sql, base_params = _cond_text(ts, spec, where)
+            cond = _and_allowed(base_sql, base_params, keys)
+            # The narrow-table scope shortcut filters on the scope column
+            # alone, which would ignore ``allowed``.
+            scope_key = None
         scored, _info = self._vector_arm(
             spec,
             field,
             query,
             limit=limit,
             where=where,
-            scope_key=_scope_key_of(ts, where),
+            scope_key=scope_key,
+            cond=cond,
         )
         if min_score is not None:
             scored = [(rid, s) for rid, s in scored if s >= min_score]
@@ -1376,11 +1423,18 @@ class SearchMixin:
         force: Optional[str] = None,
         embedded: Optional[int] = None,
         scope_key: Optional[str] = None,
+        cond: Optional[tuple[str, list[Any]]] = None,
     ) -> tuple[Scored, dict[str, Any]]:
         """The vector arm and how it ran: ``{"path": "exact"|"hnsw",
         "guard": bool, "embedded": n}``. ``force`` pins the path (tests).
         ``scope_key``: ``where`` is exactly that scope (lets the exact path
-        and the count filter the narrow table on its own column)."""
+        and the count filter the narrow table on its own column).
+
+        ``cond``, the final ``(sql, params)`` on the record table, replaces
+        ``where`` in the count, the HNSW statement and the exact scan alike:
+        recall passes its own (scope, filters, tags, the validity gate,
+        ``allowed``) so the HNSW ranking is over that domain, not over
+        ``where`` with the rest applied after the top-``limit`` cut."""
         import numpy as np
 
         ts, emb = self._embedding(spec, field)
@@ -1389,11 +1443,14 @@ class SearchMixin:
         if limit is None or limit <= 0 or not q.size or not np.linalg.norm(q):
             return [], info
         literal = _vector_literal(q)
-        cond, cond_params = _cond_text(ts, spec, where)
+        if cond is not None:
+            cond_sql, cond_params = cond[0], list(cond[1])
+        else:
+            cond_sql, cond_params = _cond_text(ts, spec, where)
         vec = quote_ident(emb.vec)
         if embedded is None:
             count_sql, count_params = _embedded_count(
-                ts, emb, cond, cond_params, scope_key
+                ts, emb, cond_sql, cond_params, scope_key
             )
             rows, _ = self._run(f"SELECT {count_sql}", count_params)
             embedded = int(rows[0][0])
@@ -1408,9 +1465,9 @@ class SearchMixin:
         info["path"] = path
         base = (
             f'SELECT "_pk", ({vec} <=> %s::vector) AS "d" FROM {ts.qualified} '
-            f"WHERE {vec} IS NOT NULL AND {cond}"
+            f"WHERE {vec} IS NOT NULL AND {cond_sql}"
         )
-        exact_sql, filt_params = _exact_sql(ts, emb, cond, cond_params, scope_key)
+        exact_sql, filt_params = _exact_sql(ts, emb, cond_sql, cond_params, scope_key)
         exact_params = [literal] + filt_params + [int(limit)]
         if path == "hnsw":
             rows, _ = self._run(
@@ -1598,6 +1655,7 @@ class SearchMixin:
         decay: Any = None,
         validity_field: Optional[str] = None,
         as_of: Optional[float] = None,
+        allowed: Optional[Any] = None,
     ) -> list[tuple[dict[str, Any], float]]:
         """BM25, vector and decay arms fused by weighted RRF (``Σ w / (k +
         rank)``) in a statement that also returns the fused records' full
@@ -1618,6 +1676,13 @@ class SearchMixin:
         ``extra_arms`` are already-ranked key lists (``{name: [key, …]}``)
         fused beside the SQL arms with ``weights[name]``, re-filtered by the
         scope and filters in the fused statement.
+
+        ``allowed`` (record ids or key strings; ``None`` = every record) is
+        ANDed into the predicate every arm ranks over -- BM25, vector (the
+        HNSW statement included), decay and ``extra_arms`` -- so an allowed
+        record is ranked against the other allowed records only, never cut
+        by a window over the whole model. An empty ``allowed`` returns
+        ``[]``.
         """
         from ...fields._tokenizer import tokenize
 
@@ -1669,6 +1734,13 @@ class SearchMixin:
             if gate != "TRUE":
                 cond = gate if cond == "TRUE" else f"({cond}) AND {gate}"
                 scope_only = None
+        if allowed is not None:
+            allowed_keys = _allowed_keys(allowed)
+            if not allowed_keys:
+                return []
+            cond, cond_params = _and_allowed(cond, cond_params, allowed_keys)
+            # The narrow-table scope shortcut cannot see ``allowed``.
+            scope_only = None
         in_scope = f'"_pk" IN (SELECT "_pk" FROM {ts.qualified} WHERE {cond})'
 
         tokens = tokenize(query_text or "")
@@ -1729,6 +1801,7 @@ class SearchMixin:
                             force="hnsw",
                             embedded=int(embedded),
                             scope_key=scope_only,
+                            cond=(cond, cond_params),
                         )
                         info["vector"] = "hnsw"
                         info["guard"] = vinfo["guard"]
@@ -1780,7 +1853,7 @@ class SearchMixin:
                 "unnest(%s::text[]) WITH ORDINALITY AS u(pk, r) WHERE u.pk IN "
                 f'(SELECT "_pk" FROM {ts.qualified} WHERE {cond}))'
             )
-            params += [list(keys)[:depth]] + cond_params
+            params += [_allowed_keys(keys)[:depth]] + cond_params
             arms.append((arm, weight))
 
         if not arms:

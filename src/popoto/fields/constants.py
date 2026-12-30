@@ -799,6 +799,19 @@ class Defaults:
     PG_HNSW_EF_SEARCH = 100
     # How deep each recall() arm ranks before RRF fusion: max(limit, this).
     PG_RECALL_ARM_DEPTH = 50
+
+    # -- Relevant recall (popoto.recipes.relevance) ------------------------------
+    # find_relevant(): how many fused recall() candidates the judge grades
+    # (one model call reads them all), the lowest grade shown (0 unrelated,
+    # 1 related but not needed, 2 helpful, 3 needed), and the most shown.
+    # Set from Valor's live-recall evaluation (docs/plans/meaning_search_2026_12.md).
+    RELEVANCE_POOL = 30
+    RELEVANCE_MIN_GRADE = 3
+    RELEVANCE_LIMIT = 3
+    # Characters of each candidate's text the judge reads (a long transcript
+    # entry is cut, not dropped), and of the recent conversation it is given.
+    RELEVANCE_CANDIDATE_CHARS = 1200
+    RELEVANCE_CONTEXT_CHARS = 2000
     # Piggybacked embedding backfill (#758 D7): after a save whose own
     # embedding call succeeded, embed at most this many rows of the same scope
     # whose vector is NULL or was made by another model...

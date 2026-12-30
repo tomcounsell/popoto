@@ -195,6 +195,21 @@ Source: `src/popoto/recipes/context_assembler.py`
 | `COMPETITIVE_SUPPRESSION_SIGNAL` | 0.3 | [0.1, 0.7] | **Medium** (variance 0.053, sweep 2026-04-20 via `ContextAssemblerFamilyScenario`) |
 | `DEFAULT_SURFACING_THRESHOLD` | 0.5 | [0.1, 0.9] | Low |
 
+### Relevant recall
+
+Source: `src/popoto/recipes/relevance.py` (read at call time). Not swept. The
+grade bar was set by measurement: on Valor's 100-turn live-recall test, grade
+2 and up showed 166 results at 48% relevant, and grade 3 showed 80 at 71%
+([Relevant recall](../features/hybrid-retrieval.md#relevant-recall-search-on-meaning-show-only-what-is-needed)).
+
+| Constant | Default | Optimal Range | Sensitivity |
+|----------|---------|--------------|-------------|
+| `RELEVANCE_POOL` | 30 | not swept | Not swept: candidates the judge grades in one call |
+| `RELEVANCE_MIN_GRADE` | 3 | 2–3 | **High** (measured: 48% relevant at 2, 71% at 3) |
+| `RELEVANCE_LIMIT` | 3 | not swept | Not swept: most records shown |
+| `RELEVANCE_CANDIDATE_CHARS` | 1200 | not swept | Not swept: characters of each candidate the judge reads |
+| `RELEVANCE_CONTEXT_CHARS` | 2000 | not swept | Not swept: characters of recent conversation the judge reads |
+
 ### TrajectoryMemory
 
 Source: `src/popoto/recipes/trajectory_memory.py` and `src/popoto/fields/constants.py`
