@@ -583,11 +583,14 @@ def test_official_judge_flag_rejected_off_lme(monkeypatch):
     assert run_external.main() == 1
 
 
-def test_docs_carry_the_reference_prompt_verbatim():
+def test_docs_carry_the_recommended_prompt_verbatim():
+    # The docs recommend the inference prompt since round 4 (step 4) and keep
+    # the reference prompt's one differing line as the strict alternative.
     doc = (
         Path(__file__).parents[2] / "docs" / "features" / "context-assembler.md"
     ).read_text()
-    assert judge_mod.ANSWER_GENERATION_PROMPT in doc
+    assert judge_mod.INFERENCE_ANSWER_PROMPT in doc
+    assert "Use only the memories as your source of facts." in doc
 
 
 def test_assembler_options_reach_the_assembler():
