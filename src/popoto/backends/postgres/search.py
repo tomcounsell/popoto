@@ -473,9 +473,20 @@ def _cond_text(
     return (_strip_where(sql) or "TRUE"), params
 
 
-def _allowed_keys(allowed: Any) -> list[str]:
-    """``allowed`` (record ids or key strings) as key strings."""
-    return [str(getattr(a, "canonical", a)) for a in allowed]
+def _allowed_keys(items: Any) -> list[str]:
+    """Record keys for ``allowed=`` and ``extra_arms``: strings as given,
+    ``RecordId``s by ``canonical``, model instances by their ``db_key``."""
+    out = []
+    for item in items:
+        if isinstance(item, str):
+            out.append(item)
+        elif hasattr(item, "canonical"):
+            out.append(str(item.canonical))
+        elif hasattr(item, "db_key"):
+            out.append(item.db_key.redis_key)
+        else:
+            out.append(str(item))
+    return out
 
 
 def _and_allowed(
@@ -1842,7 +1853,7 @@ class SearchMixin:
                 "unnest(%s::text[]) WITH ORDINALITY AS u(pk, r) WHERE u.pk IN "
                 f'(SELECT "_pk" FROM {ts.qualified} WHERE {cond}))'
             )
-            params += [list(keys)[:depth]] + cond_params
+            params += [_allowed_keys(keys)[:depth]] + cond_params
             arms.append((arm, weight))
 
         if not arms:

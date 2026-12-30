@@ -419,9 +419,9 @@ the new one.
     excluded window: the same chat's last 20 messages, which the chat
     already holds.
   - For the other 19a message, it ranks 109th on the vector arm.
-  - For 19b, the query messages name nothing they depend on ("set a
-    catch-up call…", "ready for a call", "👍"). It is outside the top 400
-    on both arms.
+  - For 19b, the query messages are short scheduling replies and an emoji
+    that name nothing they depend on. It is outside the top 400 on both
+    arms.
 - **Rewrite (arm 4).** An LLM rewrite of the message, probed on the
   stories only, brought story 18's right message into a pooled union for
   all three of its query messages. It brought story 19's in for none, so

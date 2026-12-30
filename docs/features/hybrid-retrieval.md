@@ -394,8 +394,8 @@ stronger model.
   about 0.3 GB resident in Ollama's own process. The judge is an API call.
 
 **What it does not fix.** A message that names nothing it depends on. A
-"ready when you are" or a 👍 carries no words or meaning that lead to the fact
-the reply turns on. In the test, one such case stayed out of the first stage's
+short scheduling reply or an emoji carries no words or meaning that lead to
+the fact the reply turns on. In the test, one such case stayed out of the first stage's
 top 400 on both arms, even with an LLM rewrite of the message. Searching on
 the reply being drafted, not the incoming message, is the open lever there.
 

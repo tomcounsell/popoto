@@ -92,14 +92,13 @@ Reply with JSON only: a list of the memories you grade 2 or 3, like
 
 def _parse_grades(raw: str, n: int) -> List[int]:
     """Grades for candidates ``1..n`` from the judge's reply. Accepts the list
-    bare or in a fenced block, an object holding it under ``"grades"``, or an
-    ``{"id": grade}`` mapping. Unlisted candidates grade 0; ids out of range
+    bare, in a fenced block, or after leading prose. Unlisted candidates grade 0; ids out of range
     are ignored, and a repeated id keeps its first grade."""
     text = (raw or "").strip()
     fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
     if fenced:
         text = fenced.group(1).strip()
-    start = min((k for k in (text.find("["), text.find("{")) if k >= 0), default=-1)
+    start = text.find("[")
     if start < 0:
         raise RelevanceJudgeError("no JSON in the relevance judge's reply")
     try:
@@ -108,18 +107,13 @@ def _parse_grades(raw: str, n: int) -> List[int]:
         raise RelevanceJudgeError(
             "unreadable JSON in the relevance judge's reply"
         ) from exc
-    pairs: list[tuple[Any, Any]] = []
-    if isinstance(data, dict) and isinstance(data.get("grades"), list):
-        data = data["grades"]
-    if isinstance(data, list):
-        for entry in data:
-            if not isinstance(entry, dict):
-                raise RelevanceJudgeError("relevance grades must be objects")
-            pairs.append((entry.get("id"), entry.get("grade")))
-    elif isinstance(data, dict):
-        pairs = list(data.items())
-    else:
+    if not isinstance(data, list):
         raise RelevanceJudgeError("no grade list in the relevance judge's reply")
+    pairs: list[tuple[Any, Any]] = []
+    for entry in data:
+        if not isinstance(entry, dict):
+            raise RelevanceJudgeError("relevance grades must be objects")
+        pairs.append((entry.get("id"), entry.get("grade")))
     grades = [0] * n
     seen: set[int] = set()
     for ident, grade in pairs:

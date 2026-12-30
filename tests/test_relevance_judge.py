@@ -71,8 +71,6 @@ def test_no_candidates_makes_no_call():
     [
         ('[{"id": 1, "grade": 2}, {"id": 3, "grade": 3}]', [2, 0, 3]),
         ('```json\n[{"id": 2, "grade": 1}]\n```', [0, 1, 0]),
-        ('{"grades": [{"id": 3, "grade": 2}]}', [0, 0, 2]),
-        ('{"1": 3, "2": "1"}', [3, 1, 0]),
         ("[]", [0, 0, 0]),
         ('Here you go: [{"id": 1, "grade": 9}]', [3, 0, 0]),
         # out of range and repeated ids are ignored (first grade kept)

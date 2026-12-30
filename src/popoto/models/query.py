@@ -3875,12 +3875,8 @@ class Query:
             decay=self._relevance_arm(),
             validity_field=QueryBuilder._validity_gate_field(self.model_class),
             as_of=as_of,
-            allowed=None if allowed is None else _recall_keys(allowed),
-            extra_arms=(
-                None
-                if extra_arms is None
-                else {n: _recall_keys(v) for n, v in extra_arms.items()}
-            ),
+            allowed=allowed,
+            extra_arms=extra_arms,
         )
         out = []
         for row, score in rows:
@@ -4875,19 +4871,3 @@ class Query:
         if not values and not no_track:
             await to_thread(_fire_on_read, model, objects)
         return objects
-
-
-def _recall_keys(items: Any) -> list[str]:
-    """Record keys for ``recall(allowed=, extra_arms=)``: strings as given,
-    instances by their ``db_key``, ``RecordId``s by ``canonical``."""
-    out = []
-    for item in items:
-        if isinstance(item, str):
-            out.append(item)
-        elif hasattr(item, "canonical"):
-            out.append(str(item.canonical))
-        elif hasattr(item, "db_key"):
-            out.append(item.db_key.redis_key)
-        else:
-            out.append(str(item))
-    return out
