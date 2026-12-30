@@ -52,9 +52,16 @@ when no record qualifies.
 | Option | Fixes recall (other words) | Fixes precision (show only what is needed) | Cost / query | Latency / query | Memory on the Mac |
 |---|---|---|---|---|---|
 | A. Embedding first stage (+ cross-encoder) | partly: finds paraphrase, not "the fact behind the question" | no: cosine and the cross-encoder both score likeness; the earlier test showed likeness is the precision failure | $0 local | ~20–50 ms embed + SQL | nomic via Ollama ~0.3 GB weights, ~0.5 GB resident while loaded (separate process, unloads after 5 min idle); cross-encoder in-process ~0.9 GB peak (measured in the earlier test) |
-| B. LLM judge over BM25 top-N | no: the right message never reaches the pool | yes: the judge can return "none" | ~$0.0006 (Haiku 5.5, ~5k tokens in, ~200 out at $0.10/$0.50 per M) | ~1–2 s (assumed; measured in build) | none (API) |
+| B. LLM judge over BM25 top-N | no: the right message never reaches the pool | yes: the judge can return "none" | ~$0.0006 (Haiku 5.5, ~5k tokens in, ~200 out at $0.10/$0.50 per M) | ~1–2 s (assumed) | none (API) |
 | C. LLM query rewrite + BM25 | yes, for vocabulary gaps | no | +~$0.0002 | +~1 s | none |
 | **D. Hybrid: BM25 + embedding fused (existing `recall`) → LLM judge picks ≤3** | yes (vector arm) | yes (judge, with "none" allowed) | ~$0.0006 | ~1–2 s | ~0.5 GB (Ollama nomic), only while loaded |
+
+Prices are Anthropic's first-party list prices for `claude-haiku-5-5` ($0.10 in,
+$0.50 out per million tokens, prompts up to 100K) and `claude-sonnet-5-6` ($2 /
+$10), from the claude-api skill's model table (cached 2026-12-10). Token counts
+and latencies above are **estimates**. The report quotes cost as measured token
+counts (from each response's `usage`) times those prices, and latency as measured
+p50/p95.
 
 **Pick D.** It is the only option that addresses both failures. Its first stage
 is code Popoto already ships, which shrinks the lift: what is new is the
@@ -88,13 +95,40 @@ are the fallbacks; Measurement gives the order.
 
 1. **`allowed=` on the Postgres vector arm and on `recall`.**
    - `vector_search(..., allowed=)`, `PostgresBackend.recall(..., allowed=)`
-     and `Query.recall(..., allowed=)` take record keys (or `RecordId`s),
-     with the same semantics as `keyword_search(allowed=)`.
-   - The set restricts every arm: BM25, vector, decay and `extra_arms`.
-   - An empty list returns `[]`, and `None` means unrestricted.
-   - On the HNSW path the restriction is applied in the arm's predicate, and
-     the existing recall guard (an exact re-run when HNSW returns too few rows)
-     still covers it.
+     and `Query.recall(..., allowed=)` take record keys (or `RecordId`s,
+     normalised by `.canonical` as `keyword_search` does). An empty list
+     returns `[]`, and `None` means unrestricted.
+   - **A hard predicate, not a window.** `allowed` is ANDed into `cond`
+     (`"_pk" = ANY(%s::text[])`), so it bounds the domain of every arm: BM25,
+     vector, decay and `extra_arms`, and the HNSW re-filter. There is **no
+     fetch window**. This differs on purpose from `keyword_search(allowed=,
+     fetch_cap=)`, which keeps only the allowed records among the best
+     `max(limit, fetch_cap)` overall (search.py:1266-1270). Copying that
+     window would bring back the reported failure: the right record exists,
+     but outside the overall top window.
+   - **The narrow-table scope shortcut is switched off when `allowed` is
+     given.** `_exact_sql` and `_embedded_count` filter only on the narrow
+     table's `scope` when a `scope_key` is set (search.py:992-993, 1054-1055).
+     `recall` sets `scope_only` whenever filters and tags are empty and the
+     model has no TTL. So with `allowed`:
+     - `recall` forces `scope_only = None`;
+     - `vector_search` passes `scope_key = None`;
+     - both take the `cond` path, so neither the exact arm nor the embedded
+       count can ignore `allowed`.
+   - **HNSW.** On the HNSW path the restriction is applied in the arm's
+     predicate. The existing recall guard (an exact re-run when HNSW returns
+     fewer than `min(limit, rows with a vector)`) covers an allowed set that
+     starves HNSW.
+   - **`Query.recall` also exposes `extra_arms`** (`{name: [key, …]}` with a
+     weight in `weights`), passed straight to `PostgresBackend.recall`, which
+     already takes it. `find_relevant` passes it through too, so measurement
+     arm 4 (the query rewrite) can run as written.
+   - **Cost of a large set.** Valor's candidate set can run to thousands of
+     keys. `recall` binds `cond_params` several times per statement (the
+     in-scope filter, the embedded count twice, each extra arm, the HNSW
+     re-filter), so the array is sent about six times. The harness measures
+     p50/p95 with the real pool sizes. If it matters, the docs say so; binding
+     it once in a CTE is the fix, made only if it is measured to matter.
 2. **`popoto.recipes.relevance`** (new module).
    - `LLMRelevanceJudge(complete, prompt=RELEVANCE_PROMPT)`:
      - **One model call per query.** The call sees the message, optional
@@ -103,13 +137,37 @@ are the fallbacks; Measurement gives the order.
      - **A grade per candidate:** 0 not related, 1 related but not needed,
        2 helpful, 3 needed to answer. The reply is parsed from a JSON list.
      - **It is reranker-compatible.** `__call__(query, texts) -> list[float]`,
-       so `ContextAssembler(reranker=judge)` works on either backend.
+       so `ContextAssembler(reranker=judge)` works on either backend. On that
+       path the judge gets only the query and the texts: no dates, speaker,
+       `now` or context. The prompt then leaves those lines out, which is the
+       stated default for a judge called without them, and the candidates are
+       numbered texts only. `ContextAssembler._rerank` **only reorders**, so a
+       grade of 0 never drops a record there. Redis users get better ordering
+       through the reranker path, not the precision fix. The docs and the
+       delivery say so.
      - **On a reply it cannot read,** it raises `RelevanceJudgeError` and never
        returns a guess, the same as `ConsolidationError`.
      - **Candidate text is truncated** to a pinned length in `Defaults`, not a
        kwarg (CLAUDE.md: numeric constants are pinned).
    - `find_relevant(model_class, query, *, judge, allowed=None, scope=None,
-     filters=None, context=None, now=None) -> list[(instance, grade)]`:
+     filters=None, extra_arms=None, weights=None, text_field=None,
+     context=None, now=None) -> list[(instance, grade)]`:
+     - **What the judge sees of each candidate:**
+       - *Text:* the field `text_field` names. If it is not given, the
+         `source` of the model's `BM25Field`, else that of its
+         `EmbeddingField`. A model with neither, or with a `text_field` it
+         does not have, raises `ValueError`.
+       - *Date and speaker:* the fields the model declares as
+         `_memory_time_field` and `_memory_speaker_field`, resolved as
+         consolidation's `_declared()` resolves them (the attribute names a
+         field the model has). This is the convention `ContextAssembler` and
+         consolidation already use, and `DefaultMemory` declares both.
+       - *Rendering:* through the assembler's `_serialize_record`, as
+         consolidation's `render_turns` does: `[n] [2026-11-06 Fri] Alex:
+         text`. A model that declares neither renders text only. A field
+         that is merely named `speaker` but not declared is not used.
+       - The harness's scratch model declares both, with text in a `content`
+         field that its `BM25Field` and `EmbeddingField` both source.
      - **First stage:** `Query.recall(query, allowed=…, limit=POOL)`, BM25 and
        vector fused by RRF.
      - **Second stage:** the judge, keeping grade ≥ `Defaults.RELEVANCE_MIN_GRADE`.
@@ -119,7 +177,7 @@ are the fallbacks; Measurement gives the order.
      - **Defaults** for the pool (30), the grade bar (2) and the limit (3) are
        set from the measurement below and pinned in `Defaults`.
      - **Postgres only,** as `recall` is, and it raises
-       `BackendCapabilityError` on Redis. Redis users get the judge through
+       `BackendCapabilityError` on Redis. Redis users can use the judge as a reranker (ordering only, above) through
        `ContextAssembler(reranker=)`.
 3. **`OllamaProvider` task prefixes for nomic models,** landed **only if the
    measurement shows a gain.**
@@ -132,7 +190,8 @@ are the fallbacks; Measurement gives the order.
      what it costs per query, where the models run and their footprint, and a
      worked example with made-up records.
    - CHANGELOG `[Unreleased]` → `1.11.0`, with the version bumped in
-     `pyproject.toml` and `setup.cfg`.
+     `pyproject.toml` only. `setup.cfg` has no version field, and
+     `__version__` comes from package metadata.
    - 1.11.0 also ships what is already on main, including the Django
      login-code change marked **Breaking**. The project has shipped breaking
      changes in minor releases before (1.9.0), and Valor does not use that
@@ -183,15 +242,18 @@ BM25.
     messages. All 8 queries are reported.
   - Across the 100 turns, at least half of what is shown is relevant.
   - Also reported, not gated: turns showing anything, relevant results shown
-    (against 28 before), per-query latency (p50/p95), cost per query, and the
-    embedding process's resident memory.
+    (against 28 before), per-query latency (p50/p95, measured, with the first
+    stage and the judge timed apart), the allowed-set size per query, cost per
+    query (measured tokens × the prices above), and the embedding process's
+    resident memory.
 - **Arms, in order, stopping at the first that passes:**
   1. D with pool 30 and grade bar 2.
   2. Bar 3.
   3. With prefixes on (item 3).
   4. A story miss in the pool: add C, an LLM rewrite of the message into
-     1–2 search phrasings fused as an `extra_arms` entry, which `recall`
-     already supports.
+     1–2 search phrasings, each searched with `keyword_search(allowed=)` and
+     fused as an `extra_arms` entry through `find_relevant(extra_arms=)`
+     (item 1 exposes it).
   5. Judge Claude Sonnet 5.6, about 20× the cost per query, with the cost
      stated.
 
@@ -205,15 +267,28 @@ BM25.
 
 - **`allowed=` on Postgres** (`tests/postgres/test_postgres_search.py`):
   - **Restriction:** vector_search and recall with `allowed` return only
-    listed keys, and the BM25, vector and decay arms are each restricted.
+    listed keys, and the BM25, vector, decay and `extra_arms` arms are each
+    restricted.
+  - **No window:** an allowed record that ranks below
+    `PG_RECALL_ARM_DEPTH` (for recall) and below `SCOPED_SEARCH_FETCH_CAP`
+    (for vector_search) corpus-wide, under many better unlisted records, is
+    still returned.
   - **Edge cases:** an empty list gives `[]`, and `None` gives the old
     results unchanged.
-  - **HNSW path:** with the exact-scan threshold lowered, the HNSW path
-    respects `allowed`, and the guard re-runs exactly when the allowed set
-    starves HNSW.
-  - **Composition:** `allowed` combines with `scope` and `filters` (AND).
+  - **Allowed AND scope**, on a model with scope columns (a partitioned
+    `DecayingSortedField`), with filters and tags empty so the old code would
+    take the narrow-table shortcut:
+    - on the exact path, and on the HNSW path with the exact-scan threshold
+      lowered;
+    - only listed keys within the scope come back, a listed key in another
+      scope does not, and the embedded count reflects `allowed`.
+  - **HNSW guard:** the guard re-runs exactly when the allowed set starves
+    HNSW.
+  - **Composition:** `allowed` combines with `filters` (AND).
   - **Key forms:** a key the model does not hold is ignored, and `RecordId`
     and string keys are both accepted.
+  - **`Query.recall(extra_arms=)`:** an extra arm's keys are fused and are
+    restricted by `allowed`.
 - **The judge** (`tests/test_relevance_judge.py`, using a stub `complete`):
   - **The prompt it sends:** it holds every candidate numbered, with dates,
     speaker when declared, `now` and context.
@@ -223,7 +298,8 @@ BM25.
     - Out-of-range and duplicate indices are ignored.
     - Unreadable text raises `RelevanceJudgeError`.
   - **Reranker use:** it works as `ContextAssembler(reranker=judge)` on
-    Redis.
+    Redis. The prompt then carries no date, speaker, `now` or context lines,
+    and a candidate graded 0 is reordered last, not dropped.
   - **Limits:** candidate truncation is applied, and an empty candidate list
     makes no model call.
 - **`find_relevant`** (`tests/postgres/test_postgres_relevance.py`, using a
@@ -235,6 +311,10 @@ BM25.
       call when the pool is empty.
   - **Scoping:** archived or out-of-scope records, and other agents' records
     under `scope`, never reach the judge, and `allowed` is honoured.
+  - **Judge input:** text comes from `text_field`, else the BM25Field
+    source, else the EmbeddingField source. A model with neither raises
+    `ValueError`. A model that declares no time or speaker field renders text
+    only, and an undeclared field named `speaker` is not used.
   - **The paraphrase case:** a record sharing no token with the query is
     found through the vector arm, which is the story-19 shape with made-up
     text.
