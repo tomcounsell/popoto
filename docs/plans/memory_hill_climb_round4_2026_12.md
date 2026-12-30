@@ -354,3 +354,44 @@ Step 1 recovers round 3's observation code from `refs/pull/872/head` (revert
 of `7a4767a4`'s code hunks) instead of rebuilding it. Same-date facts stay in
 text order with key as tiebreak, so the prompt and its cache key do not depend
 on random ingest keys; a test pins it.
+
+## Outcome (2026-12-30)
+
+Muse Ember answers and judge, consolidation and reranker on, every arm capped
+at the baseline's per-question tokens. Artifacts:
+`tests/benchmarks/results/external/hill_climb_2026_12_round4/` (not-landed arms
+under `not_landed/`).
+
+| Step | LongMemEval-S | LoCoMo | Landed |
+|---|---:|---:|---|
+| 0 baseline, two identical runs | 88.2 / 89.0 (ms 73.7 / 74.4) | 84.9 (run A spoiled, see below) | — |
+| 1 observations (popoto) | **91.0** (+2.8 [+1.1, +4.5] / +2.0 [+0.4, +3.6]; ms **82.0**, +8.3 / +7.5) | 84.9 (flat; cat 3 -4.2 [-9.9, +1.5], inside its swing) | **yes**, this branch |
+| 2 speaker-aware rerank (popoto) | not run (LME speakers are user/assistant) | 85.7; cat 1 +0.0, cat 3 +2.1 [-3.7, +7.8] (coverage had risen: cat 3 .477 -> .500) | no |
+| 3 grouped by thread, rank (preferred) / date (popoto) | ms 79.7 / 81.2 vs 82.0 | not run | no |
+| 4 inference prompt (harness) | 91.2 (+0.2 [-0.8, +1.2]; nothing falls) | **86.2** (+1.4 [+0.5, +2.3]); cat 3 **65.6** (+9.4 [+3.5, +15.2]) | **yes**, branch `valor/ee040dfc-step4` |
+
+Identical-run swing (step 0): LME overall 0.8, multi-session 0.7, temporal
+2.3; LoCoMo (run B vs the spoiled run A and round 3's final) overall <= 0.9,
+cat 1 <= 2.2, cat 3 <= 5.2. Target gains were selected and measured on the same
+questions (temperature 0), as the method section says.
+
+Departures:
+- Step 1's LoCoMo cat 1+3 iteration was skipped: with the observation cache
+  warm, the full run was as cheap and covers those questions.
+- The recovered code renders a matched observation as its own text without a
+  `(summary)` marker (the code round 3 measured); kept as measured.
+- LoCoMo baseline run A ran concurrently with another harness process on DB 15
+  (each sweeps the other's keys), so it is not used; only run B is committed.
+  A rerun was dropped for time: the LoCoMo noise reading uses run B against
+  round 3's final and the spoiled run, the larger figure taken.
+- Background runs die when a turn ends (nohup, setsid; launchd refused), so
+  every run ran inside a turn, one per turn (Tom, 2026-12-29).
+- `tests/benchmarks/warm_observation_cache.py` (harness speed only) writes
+  observations for many items in parallel so a judged run hits the cache.
+- Step 4 ships the prompt as the docs' recommendation, with the strict line
+  named for applications that must not answer beyond their memories.
+
+Spend: team account usage 21.516 -> 29.247, **$7.73** (an upper bound: others
+use the key). Per-call sums: $3.76 answers and judging over 12 judged runs; the
+rest is consolidation of 761 uncached sessions and observation passes
+(LongMemEval-S ~1,470 calls, LoCoMo ~2,000 small ones).
