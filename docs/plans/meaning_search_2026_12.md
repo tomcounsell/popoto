@@ -115,10 +115,33 @@ are the fallbacks; Measurement gives the order.
      - `vector_search` passes `scope_key = None`;
      - both take the `cond` path, so neither the exact arm nor the embedded
        count can ignore `allowed`.
-   - **HNSW.** On the HNSW path the restriction is applied in the arm's
-     predicate. The existing recall guard (an exact re-run when HNSW returns
-     fewer than `min(limit, rows with a vector)`) covers an allowed set that
-     starves HNSW.
+   - **HNSW: `_vector_arm` takes the final condition.** Today
+     `_vector_arm` rebuilds `cond` from `where` alone (search.py:1392), and
+     recall's HNSW path calls it with `where=where` (search.py:1724-1732).
+     So HNSW would rank the top `depth` over the scope, not the allowed set,
+     and the `a_vec` CTE (search.py:1741-1748) would apply `allowed` only
+     afterwards: the window this plan forbids. The recall guard
+     (`len(rows) < min(limit, embedded)`, search.py:1422) would not fire
+     either, because `embedded` is the allowed-restricted count while HNSW
+     returns a full `depth`. The fix:
+     - `_vector_arm` gains `cond: Optional[tuple[str, list]] = None`. When
+       given, it is used **instead of** `_cond_text(where)` in the embedded
+       count, the HNSW statement's `WHERE` and the exact statement.
+     - `recall` passes its final `(cond, cond_params)`: scope, filters,
+       tags, the validity gate and `allowed`.
+     - `vector_search` builds `cond` from `where` plus `allowed` the same way
+       (a shared helper, `_allowed_cond(ts, cond, params, allowed)`) and
+       passes it with `scope_key=None`.
+     - With the restriction inside the HNSW statement, its row count and
+       `embedded` measure the same set, so the guard fires when the allowed
+       set starves HNSW (iterative scan returning too few), as designed.
+   - **A pre-existing bug fixed along the way.** The same rebuild already
+     drops recall's validity gate on the HNSW path: the gate is ANDed into
+     `cond` (search.py:1662-1672), but `_vector_arm` recomputes `cond` from
+     `where`, so the HNSW ranking ignores validity and the `a_vec` post-filter
+     windows it. A record closed by validity can push a valid one out of the
+     vector arm's top `depth`. Passing the final `cond` fixes it too. It gets
+     its own test and is named in the delivery.
    - **`Query.recall` also exposes `extra_arms`** (`{name: [key, …]}` with a
      weight in `weights`), passed straight to `PostgresBackend.recall`, which
      already takes it. `find_relevant` passes it through too, so measurement
@@ -237,9 +260,15 @@ BM25.
   Haiku with Popoto's own prompt; the eval judge is a different, stronger
   model, so the system is not grading itself.
 - **Bar.**
-  - Story 18 and story 19 (cases 19a and 19b) each have their right message
-    among what is shown (top 3, past the bar) for at least one of their query
-    messages. All 8 queries are reported.
+  - **Stories, as the harness's `stories.py` defines them:** three cases
+    (18, 19a, 19b), eight query messages in all, one right message for story
+    18 and one for story 19 (shared by 19a and 19b). The brief's "both right
+    messages in the top three" is read as: each story's right message is
+    shown (top 3, past the bar) for at least one of that story's query
+    messages, since recall runs on every message and one showing is enough
+    to prevent the mistake. The stricter count (shown for every query
+    message, per case) is reported beside it, all eight queries listed, so
+    Tom can read it either way.
   - Across the 100 turns, at least half of what is shown is relevant.
   - Also reported, not gated: turns showing anything, relevant results shown
     (against 28 before), per-query latency (p50/p95, measured, with the first
@@ -282,8 +311,16 @@ BM25.
       lowered;
     - only listed keys within the scope come back, a listed key in another
       scope does not, and the embedded count reflects `allowed`.
+  - **No window on the HNSW path:** with the exact-scan threshold lowered
+    (so HNSW is taken), for both `recall` and `vector_search`, an allowed
+    record ranked below `PG_RECALL_ARM_DEPTH` corpus-wide, under many closer
+    unlisted records, is still returned.
   - **HNSW guard:** the guard re-runs exactly when the allowed set starves
     HNSW.
+  - **Validity on the HNSW path (the pre-existing bug):** on a model with a
+    `ValidityField`, with HNSW forced, `depth` closed records nearer the query
+    than a valid one do not push the valid one out of recall's results. It
+    fails on the current code.
   - **Composition:** `allowed` combines with `filters` (AND).
   - **Key forms:** a key the model does not hold is ignored, and `RecordId`
     and string keys are both accepted.
@@ -330,7 +367,8 @@ BM25.
 ## Delivery
 
 - **The PR:** on `valor/3258cb21`, holding items 1–4 and the version bump, and
-  merged by the kernel on green.
+  merged by the kernel on green. The delivery names the HNSW validity-gate
+  fix as a pre-existing bug fixed along the way.
 - **The release:** `v1.11.0` is tagged on the merge commit, which triggers
   `release.yml` and publishes to PyPI.
   - This task can only push branches. The delivery therefore names the tag
