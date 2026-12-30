@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Observations (`popoto.recipes.consolidation.observe_entities`): one running
+  note per person or topic, written from an agent's facts across all threads,
+  listing every item with its date, a count, and the latest value of anything
+  that changed; saved as records with `memory_kind="observation"` and their
+  facts in `derived_from`, ranked with turns and facts, shown as their own
+  text. Opt-in and explicit; unchanged facts make no model call
+  (`ObservationState`). On LongMemEval-S it lifts multi-session questions from
+  about 74 to 82 (round 4 of the memory benchmark climb).
 - Consolidation (`popoto.recipes.consolidation`): `consolidate_thread()` turns
   a finished thread into short, dated fact records stored beside its turns, each
   naming the turns it came from, through `ChatExtractionProvider` (any

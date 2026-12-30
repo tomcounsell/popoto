@@ -230,7 +230,7 @@ With a reranker the pull path fetches a wider fused pool (`max_items * RERANK_CA
 
 #### Consolidated facts
 
-A model that declares `_memory_kind_field` and `_memory_sources_field` (`DefaultMemory` does) can hold facts written by [consolidation](consolidation.md) beside its turns. Facts rank like any other record; when one is selected, the turns it came from take its place (same partition, not already selected, inside the tag scope and `record_gate`, within `max_items` and `max_tokens`), and `neighbours` applies to them as usual. The context holds only original turns, rendered as before. A model that declares neither is unaffected.
+A model that declares `_memory_kind_field` and `_memory_sources_field` (`DefaultMemory` does) can hold facts written by [consolidation](consolidation.md) beside its turns. Facts rank like any other record; when one is selected, the turns it came from take its place (same partition, not already selected, inside the tag scope and `record_gate`, within `max_items` and `max_tokens`), and `neighbours` applies to them as usual. The context holds only original turns, rendered as before, plus any [observations](consolidation.md#observations-one-note-per-person-or-topic) selected: an observation (`memory_kind == "observation"`, written by `observe_entities`) ranks the same way but is shown as its own text, and has no thread, so `neighbours` adds nothing around it. A model that declares neither is unaffected.
 
 #### Answering from the assembled context
 

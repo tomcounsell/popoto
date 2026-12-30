@@ -105,8 +105,10 @@ already selected, not excluded, inside the `tags` scope and passing
 `record_gate`, with the selection still capped at `max_items` (and
 `max_tokens`). `neighbours` then applies to those turns as to any other. So the
 context holds only original turns, in the same rendering as before; a fact
-whose source turns are all gone adds nothing. A model that declares no kind
-field is unaffected.
+whose source turns are all gone adds nothing. (An
+[observation](#observations-one-note-per-person-or-topic), if you write them,
+is the one exception: it is shown as its own text.) A model that declares no
+kind field is unaffected.
 
 Why the turns and not the fact: a fact is a summary, and a question often needs
 a detail the summary dropped, while the original turns, with `neighbours`,
@@ -129,3 +131,45 @@ per one to three turns in conversational data), with
 One model call per thread, over the thread's text. A thread of 20 turns is a
 few thousand tokens in and a few hundred to a thousand out; on a small model
 that is a fraction of a cent. Calls happen only in `consolidate_thread`.
+
+## Observations: one note per person or topic
+
+Facts are per conversation. A question like "what has Sam painted?" or "how
+many trips did I take?" needs every matching fact from every conversation, and
+a fixed context budget may not hold them all. `observe_entities` reads all of
+an agent's facts, oldest first, and writes one running note per subject and
+kind of thing ("Sam's paintings: lake sunrise 2022; sunset 2023-10-06; horse
+2023-08-...", "the user's car: ... latest ..."), each listing its items with
+dates, a count when they can be counted, and the latest value of anything that
+changed:
+
+```python
+from popoto.recipes.consolidation import (
+    OBSERVATION_MERGE_PROMPT, OBSERVATION_PROMPT, ChatExtractionProvider, observe_entities,
+)
+
+result = observe_entities(
+    DefaultMemory,
+    "agent-1",
+    ChatExtractionProvider(complete, prompt=OBSERVATION_PROMPT),
+    merge_provider=ChatExtractionProvider(complete, prompt=OBSERVATION_MERGE_PROMPT),
+)
+result.status   # "observed", "unchanged", "empty" or "failed"
+```
+
+An observation is a record with `memory_kind == "observation"`, `derived_from`
+holding its facts' keys, no `thread` (never a neighbour), and its latest
+fact's date. Unlike a fact, a selected observation is shown as its own text:
+it is the aggregate. Facts are sent in chunks of `OBSERVATION_CHUNK`; the
+chunks' notes about one subject are merged by `merge_provider`. Re-running on
+unchanged facts makes no call; changed facts replace exactly the observations
+`ObservationState` lists; a failure writes nothing. Observations count toward
+the per-agent cap like facts. Call it after consolidating, when an agent's
+facts have changed (end of day, say); nothing runs it automatically.
+
+Measured (December 2026, Muse Ember answers and judge, reranker on, each
+question's context capped at the baseline's size): LongMemEval-S 88.2 / 89.0
+on two baseline runs to 91.0 with observations, and its multi-session
+questions ("how many ...", "how much in total ...") 73.7 / 74.4 to 82.0;
+LoCoMo unchanged at 84.9. Writing them cost about $0.0005 per conversation
+history on that model. See the round-4 section of the benchmarks page.
