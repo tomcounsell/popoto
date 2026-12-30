@@ -312,10 +312,98 @@ forgotten), `recompute_stats` is a no-op, embeddings are not `.npy` files
 `max(limit, SCOPED_SEARCH_FETCH_CAP)` records overall, the window Redis's
 widening loop reaches.
 
+## Relevant recall: search on meaning, show only what is needed
+
+`popoto.recipes.relevance` (Postgres only) answers a narrower question than
+ranking does: which few stored records does a reply to *this message* need?
+Often the answer is none. A ranker always returns its top N, and the records
+that look most like a message are often look-alikes: another post of the same
+template, the same words about another subject. So relevant recall has two
+stages:
+
+1. **Find.** `Query.recall()` fuses BM25 and the vector arm over the caller's
+   candidates (`allowed=`, `scope=`, `filters=`). The vector arm finds a
+   record that shares no word with the message.
+2. **Judge.** `LLMRelevanceJudge` reads the message, the conversation before
+   it, today's date, and every candidate with its date and speaker, all in
+   one model call. It grades each candidate 0 to 3, from unrelated to needed.
+   Only grade 3 is shown (`Defaults.RELEVANCE_MIN_GRADE`), at most three
+   records (`RELEVANCE_LIMIT`), from a pool of 30 (`RELEVANCE_POOL`).
+
+```python
+import time
+from popoto.recipes.relevance import LLMRelevanceJudge, find_relevant
+
+def complete(prompt: str) -> str:      # any chat model; popoto takes no SDK
+    reply = client.messages.create(
+        model="claude-haiku-5-5", max_tokens=2000,
+        messages=[{"role": "user", "content": prompt}])
+    return "".join(b.text for b in reply.content if b.type == "text")
+
+class Memory(popoto.Model):
+    memory_id = popoto.KeyField()
+    content = popoto.StringField()
+    words = popoto.BM25Field(source="content")
+    embedding = popoto.EmbeddingField(source="content")   # configured provider
+    speaker = popoto.StringField(null=True)
+    occurred_at = popoto.DatetimeField(null=True)
+    _memory_speaker_field = "speaker"       # shown to the judge
+    _memory_time_field = "occurred_at"
+
+    class Meta:
+        backend = "postgres"
+
+hits = find_relevant(
+    Memory, "where do I find the staging login?",
+    judge=LLMRelevanceJudge(complete),
+    allowed=candidate_keys,                 # optional: the caller's own set
+    context="Sam: deploy is blocked on staging access",
+    now=time.time(),
+)
+for memory, grade in hits:                  # [] when nothing is needed
+    ...
+```
+
+The judge reads the field `text_field=` names. By default that is the source
+of the model's `BM25Field`, else of its `EmbeddingField`. Dates and speakers
+come from the fields the model declares as `_memory_time_field` and
+`_memory_speaker_field`, as `ContextAssembler` reads them. A reply with no
+readable grades raises `RelevanceJudgeError`; the judge never guesses. The
+judge is also a reranker, `ContextAssembler(reranker=judge)`, on either
+backend. On that path it only **reorders**: the assembler drops nothing for a
+low grade, and the judge sees the texts alone, with no dates, speakers or
+conversation. Use `find_relevant` for the precision.
+
+**Measured, December 2026.** The test was Valor's live recall: 100 real chat
+turns from two projects, the memory each turn could see (about 10,000 records
+and messages at the median), and blind relevance judgements by a different,
+stronger model.
+
+| | turns showing anything | results shown | relevant |
+|---|---:|---:|---:|
+| BM25 top 50 + cross-encoder, score above 0 | 62 | 168 | 27 (16%) |
+| `find_relevant`, grade 2 and up | 66 | 166 | 80 (48%) |
+| `find_relevant`, grade 3 (the default) | 44 | 80 | 57 (71%) |
+
+- **What it costs:** with Claude Haiku 5.5 as the judge, about 7,000 tokens in
+  and 600 out per message. That is about $0.001 at $0.10 and $0.50 per
+  million tokens.
+- **Latency:** 4.9 s p50 and 8.0 s p95. The judge call takes 3.6 s of that,
+  and the first stage 1.2 s.
+- **Where the models run:** nomic-embed-text runs locally through Ollama, at
+  about 0.3 GB resident in Ollama's own process. The judge is an API call.
+
+**What it does not fix.** A message that names nothing it depends on. A
+"ready when you are" or a 👍 carries no words or meaning that lead to the fact
+the reply turns on. In the test, one such case stayed out of the first stage's
+top 400 on both arms, even with an LLM rewrite of the message. Searching on
+the reply being drafted, not the incoming message, is the open lever there.
+
 ## See also
 
 - [BM25Field in Models and Fields](../fields.md#bm25field) -- field configuration reference
 - [ExistenceFilter](existence-filter.md) -- Bloom filter pre-check
 - [Composite Score Query](composite-score-query.md) -- weighted score fusion (complementary to RRF)
 - [ContextAssembler](context-assembler.md) -- token-budgeted retrieval-to-injection pipeline
+- [Postgres backend: Fusion and recall()](postgres-backend.md#fusion-and-recall) -- `recall(allowed=, extra_arms=)`
 - [Agent Memory Quickstart](../guides/agent-memory-quickstart.md) -- progressive adoption guide

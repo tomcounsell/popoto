@@ -380,3 +380,60 @@ BM25.
   - The cost and latency per query, and the memory footprint.
   - The release or the pin.
   - What Valor has to add on its side.
+
+## Outcome (2026-12-31)
+
+Built: items 1, 2 and 4. Item 3 (nomic task prefixes) was not measured and
+not landed. Its premise was a first-stage gain, and the first-stage miss
+below is not one a better vector fixes.
+
+**Harness.** The earlier task's folder had been cleaned up, so the harness
+was rebuilt from its scripts as read in planning. Its relevance labels were
+lost with it, so the old pipeline was re-judged in the same blind pass as
+the new one.
+- **Data:** both projects were re-pulled with `dump.py` over ssh, and
+  deleted after the run.
+- **Same sample:** the seed and December pool reproduce the client
+  project's 50 turns exactly (old-pipeline counts equal at every cutoff).
+  Valor's 50 come out at +3 results at every cutoff, consistent with one
+  turn that differs.
+- **Judge calibration:** the eval judge (Claude Sonnet 5.6) scores the old
+  pipeline at 27 of 168 relevant (16%), against the earlier run's 28 of 165
+  (17%).
+
+**Precision, 100 turns** (product judge Claude Haiku 5.5, pool 30):
+
+| Arm | turns showing | shown | relevant |
+|---|---:|---:|---:|
+| old: BM25 50 + cross-encoder, score > 0 | 62 | 168 | 27 (16%) |
+| D, grade ≥ 2 | 66 | 166 | 80 (48%) |
+| D, grade 3 (default, confirmed by its own run) | 44 | 80 | 57 (71%) |
+
+**Stories (D, grade 3).**
+- **Story 18:** the right message is shown, graded 3, for its first query
+  message. The other two query messages do not have it in the 30-record
+  pool.
+- **Story 19:** the right message is shown for none of its five query
+  messages.
+  - For one 19a message, the right message is inside the harness's
+    excluded window: the same chat's last 20 messages, which the chat
+    already holds.
+  - For the other 19a message, it ranks 109th on the vector arm.
+  - For 19b, the query messages name nothing they depend on ("set a
+    catch-up call…", "ready for a call", "👍"). It is outside the top 400
+    on both arms.
+- **Rewrite (arm 4).** An LLM rewrite of the message, probed on the
+  stories only, brought story 18's right message into a pooled union for
+  all three of its query messages. It brought story 19's in for none, so
+  it was not built.
+
+**Cost and speed per message** (D, grade 3, measured):
+- Judge tokens: about 7,000 in and 600 out, at $0.001 mean.
+- Latency: 4.9 s p50 and 8.0 s p95 end to end. Of that, the judge takes
+  3.6 s p50 and the first stage 1.2 s, with allowed sets of about 10,000
+  keys at the median.
+- A large `allowed` set adds about 0.5 s to `recall` (0.78 s against
+  0.28 s, about 7,000 keys). It is documented, and binding the set once was
+  not done.
+- nomic-embed-text is 323 MB in Ollama.
+- Eval spend across all runs and both judges: $0.97.
