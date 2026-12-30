@@ -1811,6 +1811,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#relevant-recall-search-on-meaning-show-only-what-is-needed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Relevant recall: search on meaning, show only what is needed
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#see-also" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3539,6 +3550,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#relevant-recall-search-on-meaning-show-only-what-is-needed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Relevant recall: search on meaning, show only what is needed
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#see-also" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3999,12 +4021,119 @@ forgotten), <code>recompute_stats</code> is a no-op, embeddings are not <code>.n
 <code>BM25Field.search(allowed_keys=)</code> keeps the best
 <code>max(limit, SCOPED_SEARCH_FETCH_CAP)</code> records overall, the window Redis's
 widening loop reaches.</p>
+<h2 id="relevant-recall-search-on-meaning-show-only-what-is-needed">Relevant recall: search on meaning, show only what is needed<a class="headerlink" href="#relevant-recall-search-on-meaning-show-only-what-is-needed" title="Permanent link">&para;</a></h2>
+<p><code>popoto.recipes.relevance</code> (Postgres only) answers a narrower question than
+ranking does: which few stored records does a reply to <em>this message</em> need?
+Often the answer is none. A ranker always returns its top N, and the records
+that look most like a message are often look-alikes: another post of the same
+template, the same words about another subject. So relevant recall has two
+stages:</p>
+<ol>
+<li><strong>Find.</strong> <code>Query.recall()</code> fuses BM25 and the vector arm over the caller's
+   candidates (<code>allowed=</code>, <code>scope=</code>, <code>filters=</code>). The vector arm finds a
+   record that shares no word with the message.</li>
+<li><strong>Judge.</strong> <code>LLMRelevanceJudge</code> reads the message, the conversation before
+   it, today's date, and every candidate with its date and speaker, all in
+   one model call. It grades each candidate 0 to 3, from unrelated to needed.
+   Only grade 3 is shown (<code>Defaults.RELEVANCE_MIN_GRADE</code>), at most three
+   records (<code>RELEVANCE_LIMIT</code>), from a pool of 30 (<code>RELEVANCE_POOL</code>).</li>
+</ol>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">popoto.recipes.relevance</span><span class="w"> </span><span class="kn">import</span> <span class="n">LLMRelevanceJudge</span><span class="p">,</span> <span class="n">find_relevant</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="k">def</span><span class="w"> </span><span class="nf">complete</span><span class="p">(</span><span class="n">prompt</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>      <span class="c1"># any chat model; popoto takes no SDK</span>
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>    <span class="n">reply</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">messages</span><span class="o">.</span><span class="n">create</span><span class="p">(</span>
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>        <span class="n">model</span><span class="o">=</span><span class="s2">"claude-haiku-5-5"</span><span class="p">,</span> <span class="n">max_tokens</span><span class="o">=</span><span class="mi">2000</span><span class="p">,</span>
+<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>        <span class="n">messages</span><span class="o">=</span><span class="p">[{</span><span class="s2">"role"</span><span class="p">:</span> <span class="s2">"user"</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">:</span> <span class="n">prompt</span><span class="p">}])</span>
+<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>    <span class="k">return</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">text</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">reply</span><span class="o">.</span><span class="n">content</span> <span class="k">if</span> <span class="n">b</span><span class="o">.</span><span class="n">type</span> <span class="o">==</span> <span class="s2">"text"</span><span class="p">)</span>
+<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a>
+<a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="k">class</span><span class="w"> </span><span class="nc">Memory</span><span class="p">(</span><span class="n">popoto</span><span class="o">.</span><span class="n">Model</span><span class="p">):</span>
+<a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a>    <span class="n">memory_id</span> <span class="o">=</span> <span class="n">popoto</span><span class="o">.</span><span class="n">KeyField</span><span class="p">()</span>
+<a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a>    <span class="n">content</span> <span class="o">=</span> <span class="n">popoto</span><span class="o">.</span><span class="n">StringField</span><span class="p">()</span>
+<a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a>    <span class="n">words</span> <span class="o">=</span> <span class="n">popoto</span><span class="o">.</span><span class="n">BM25Field</span><span class="p">(</span><span class="n">source</span><span class="o">=</span><span class="s2">"content"</span><span class="p">)</span>
+<a id="__codelineno-9-14" name="__codelineno-9-14" href="#__codelineno-9-14"></a>    <span class="n">embedding</span> <span class="o">=</span> <span class="n">popoto</span><span class="o">.</span><span class="n">EmbeddingField</span><span class="p">(</span><span class="n">source</span><span class="o">=</span><span class="s2">"content"</span><span class="p">)</span>   <span class="c1"># configured provider</span>
+<a id="__codelineno-9-15" name="__codelineno-9-15" href="#__codelineno-9-15"></a>    <span class="n">speaker</span> <span class="o">=</span> <span class="n">popoto</span><span class="o">.</span><span class="n">StringField</span><span class="p">(</span><span class="n">null</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="__codelineno-9-16" name="__codelineno-9-16" href="#__codelineno-9-16"></a>    <span class="n">occurred_at</span> <span class="o">=</span> <span class="n">popoto</span><span class="o">.</span><span class="n">DatetimeField</span><span class="p">(</span><span class="n">null</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="__codelineno-9-17" name="__codelineno-9-17" href="#__codelineno-9-17"></a>    <span class="n">_memory_speaker_field</span> <span class="o">=</span> <span class="s2">"speaker"</span>       <span class="c1"># shown to the judge</span>
+<a id="__codelineno-9-18" name="__codelineno-9-18" href="#__codelineno-9-18"></a>    <span class="n">_memory_time_field</span> <span class="o">=</span> <span class="s2">"occurred_at"</span>
+<a id="__codelineno-9-19" name="__codelineno-9-19" href="#__codelineno-9-19"></a>
+<a id="__codelineno-9-20" name="__codelineno-9-20" href="#__codelineno-9-20"></a>    <span class="k">class</span><span class="w"> </span><span class="nc">Meta</span><span class="p">:</span>
+<a id="__codelineno-9-21" name="__codelineno-9-21" href="#__codelineno-9-21"></a>        <span class="n">backend</span> <span class="o">=</span> <span class="s2">"postgres"</span>
+<a id="__codelineno-9-22" name="__codelineno-9-22" href="#__codelineno-9-22"></a>
+<a id="__codelineno-9-23" name="__codelineno-9-23" href="#__codelineno-9-23"></a><span class="n">hits</span> <span class="o">=</span> <span class="n">find_relevant</span><span class="p">(</span>
+<a id="__codelineno-9-24" name="__codelineno-9-24" href="#__codelineno-9-24"></a>    <span class="n">Memory</span><span class="p">,</span> <span class="s2">"where do I find the staging login?"</span><span class="p">,</span>
+<a id="__codelineno-9-25" name="__codelineno-9-25" href="#__codelineno-9-25"></a>    <span class="n">judge</span><span class="o">=</span><span class="n">LLMRelevanceJudge</span><span class="p">(</span><span class="n">complete</span><span class="p">),</span>
+<a id="__codelineno-9-26" name="__codelineno-9-26" href="#__codelineno-9-26"></a>    <span class="n">allowed</span><span class="o">=</span><span class="n">candidate_keys</span><span class="p">,</span>                 <span class="c1"># optional: the caller's own set</span>
+<a id="__codelineno-9-27" name="__codelineno-9-27" href="#__codelineno-9-27"></a>    <span class="n">context</span><span class="o">=</span><span class="s2">"Sam: deploy is blocked on staging access"</span><span class="p">,</span>
+<a id="__codelineno-9-28" name="__codelineno-9-28" href="#__codelineno-9-28"></a>    <span class="n">now</span><span class="o">=</span><span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">(),</span>
+<a id="__codelineno-9-29" name="__codelineno-9-29" href="#__codelineno-9-29"></a><span class="p">)</span>
+<a id="__codelineno-9-30" name="__codelineno-9-30" href="#__codelineno-9-30"></a><span class="k">for</span> <span class="n">memory</span><span class="p">,</span> <span class="n">grade</span> <span class="ow">in</span> <span class="n">hits</span><span class="p">:</span>                  <span class="c1"># [] when nothing is needed</span>
+<a id="__codelineno-9-31" name="__codelineno-9-31" href="#__codelineno-9-31"></a>    <span class="o">...</span>
+</code></pre></div>
+<p>The judge reads the field <code>text_field=</code> names. By default that is the source
+of the model's <code>BM25Field</code>, else of its <code>EmbeddingField</code>. Dates and speakers
+come from the fields the model declares as <code>_memory_time_field</code> and
+<code>_memory_speaker_field</code>, as <code>ContextAssembler</code> reads them. A reply with no
+readable grades raises <code>RelevanceJudgeError</code>; the judge never guesses. The
+judge is also a reranker, <code>ContextAssembler(reranker=judge)</code>, on either
+backend. On that path it only <strong>reorders</strong>: the assembler drops nothing for a
+low grade, and the judge sees the texts alone, with no dates, speakers or
+conversation. Use <code>find_relevant</code> for the precision.</p>
+<p><strong>Measured, December 2026.</strong> The test was Valor's live recall: 100 real chat
+turns from two projects, the memory each turn could see (about 10,000 records
+and messages at the median), and blind relevance judgements by a different,
+stronger model.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align: right;">turns showing anything</th>
+<th style="text-align: right;">results shown</th>
+<th style="text-align: right;">relevant</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BM25 top 50 + cross-encoder, score above 0</td>
+<td style="text-align: right;">62</td>
+<td style="text-align: right;">168</td>
+<td style="text-align: right;">27 (16%)</td>
+</tr>
+<tr>
+<td><code>find_relevant</code>, grade 2 and up</td>
+<td style="text-align: right;">66</td>
+<td style="text-align: right;">166</td>
+<td style="text-align: right;">80 (48%)</td>
+</tr>
+<tr>
+<td><code>find_relevant</code>, grade 3 (the default)</td>
+<td style="text-align: right;">44</td>
+<td style="text-align: right;">80</td>
+<td style="text-align: right;">57 (71%)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>What it costs:</strong> with Claude Haiku 5.5 as the judge, about 7,000 tokens in
+  and 600 out per message. That is about $0.001 at $0.10 and $0.50 per
+  million tokens.</li>
+<li><strong>Latency:</strong> 4.9 s p50 and 8.0 s p95. The judge call takes 3.6 s of that,
+  and the first stage 1.2 s.</li>
+<li><strong>Where the models run:</strong> nomic-embed-text runs locally through Ollama, at
+  about 0.3 GB resident in Ollama's own process. The judge is an API call.</li>
+</ul>
+<p><strong>What it does not fix.</strong> A message that names nothing it depends on. A
+short scheduling reply or an emoji carries no words or meaning that lead to
+the fact the reply turns on. In the test, one such case stayed out of the first stage's
+top 400 on both arms, even with an LLM rewrite of the message. Searching on
+the reply being drafted, not the incoming message, is the open lever there.</p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../../fields/#bm25field">BM25Field in Models and Fields</a> -- field configuration reference</li>
 <li><a href="../existence-filter/">ExistenceFilter</a> -- Bloom filter pre-check</li>
 <li><a href="../composite-score-query/">Composite Score Query</a> -- weighted score fusion (complementary to RRF)</li>
 <li><a href="../context-assembler/">ContextAssembler</a> -- token-budgeted retrieval-to-injection pipeline</li>
+<li><a href="../postgres-backend/#fusion-and-recall">Postgres backend: Fusion and recall()</a> -- <code>recall(allowed=, extra_arms=)</code></li>
 <li><a href="../../guides/agent-memory-quickstart/">Agent Memory Quickstart</a> -- progressive adoption guide</li>
 </ul>
 

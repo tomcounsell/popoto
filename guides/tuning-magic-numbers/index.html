@@ -2172,6 +2172,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#relevant-recall" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Relevant recall
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#trajectorymemory" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3670,6 +3681,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#relevant-recall" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Relevant recall
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#trajectorymemory" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4308,6 +4330,53 @@ it is a capacity bound rather than a quality parameter.</p>
 <td>0.5</td>
 <td>[0.1, 0.9]</td>
 <td>Low</td>
+</tr>
+</tbody>
+</table>
+<h3 id="relevant-recall">Relevant recall<a class="headerlink" href="#relevant-recall" title="Permanent link">&para;</a></h3>
+<p>Source: <code>src/popoto/recipes/relevance.py</code> (read at call time). Not swept. The
+grade bar was set by measurement: on Valor's 100-turn live-recall test, grade
+2 and up showed 166 results at 48% relevant, and grade 3 showed 80 at 71%
+(<a href="../../features/hybrid-retrieval/#relevant-recall-search-on-meaning-show-only-what-is-needed">Relevant recall</a>).</p>
+<table>
+<thead>
+<tr>
+<th>Constant</th>
+<th>Default</th>
+<th>Optimal Range</th>
+<th>Sensitivity</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>RELEVANCE_POOL</code></td>
+<td>30</td>
+<td>not swept</td>
+<td>Not swept: candidates the judge grades in one call</td>
+</tr>
+<tr>
+<td><code>RELEVANCE_MIN_GRADE</code></td>
+<td>3</td>
+<td>2–3</td>
+<td><strong>High</strong> (measured: 48% relevant at 2, 71% at 3)</td>
+</tr>
+<tr>
+<td><code>RELEVANCE_LIMIT</code></td>
+<td>3</td>
+<td>not swept</td>
+<td>Not swept: most records shown</td>
+</tr>
+<tr>
+<td><code>RELEVANCE_CANDIDATE_CHARS</code></td>
+<td>1200</td>
+<td>not swept</td>
+<td>Not swept: characters of each candidate the judge reads</td>
+</tr>
+<tr>
+<td><code>RELEVANCE_CONTEXT_CHARS</code></td>
+<td>2000</td>
+<td>not swept</td>
+<td>Not swept: characters of recent conversation the judge reads</td>
 </tr>
 </tbody>
 </table>

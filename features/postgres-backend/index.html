@@ -4433,7 +4433,23 @@ index scan. Its ranking then joins the fused statement as a ranked list.
 A record that leaves the scope between the HNSW statement and the fused one
 is filtered out again in the fused statement, like every ranked list that
 joins it.
-Every scoping argument is optional, and they compose. BM25's statistics are
+<code>allowed=</code> (record keys, instances or <code>RecordId</code>s) restricts every arm to a
+caller's own candidate set, such as the records one task may see. It is part
+of the predicate each arm ranks over, the HNSW statement and its count
+included, never a filter after a top-N cut, so an allowed record is found
+however far down the whole model's ranking it sits. (This differs on purpose
+from <code>BM25Field.search(allowed_keys=)</code>, which keeps the allowed records among
+the best <code>SCOPED_SEARCH_FETCH_CAP</code> overall.) An empty <code>allowed</code> returns <code>[]</code>.
+<code>vector_search</code> on the backend takes the same <code>allowed=</code>. A large set costs
+time: at about 7,000 keys, <code>recall</code> measured 0.78 s p50 against 0.28 s
+without it. <code>extra_arms={name: [key, ...]}</code> fuses lists you ranked yourself
+(a keyword search for a rewritten query, say) with <code>weights[name]</code>; they pass
+the same scope, filters and <code>allowed</code>.</p>
+<p>On the HNSW path the vector arm ranks within the whole recall condition,
+the validity gate included. Before 1.11 it ranked within the scope and
+filters only and applied the gate afterwards, so <code>PG_RECALL_ARM_DEPTH</code> closed
+records nearer the query could push a valid record out of the arm.</p>
+<p>Every scoping argument is optional, and they compose. BM25's statistics are
 <strong>per scope</strong> by default (<code>bm25_stats="scope"</code>): on a shared database, one
 agent's corpus must not skew another's IDF. <code>bm25_stats="corpus"</code> uses the
 corpus-wide statistics <code>BM25Field.search</code> uses.</p>

@@ -9351,6 +9351,8 @@ assembler = ContextAssembler(
 
 With a reranker the pull path fetches a wider fused pool (`max_items * RERANK_CANDIDATE_MULTIPLIER`), reorders it by each record's content, and then the usual `max_items` / `max_tokens` cut, fact-to-source substitution and `neighbours` apply unchanged: the context does not grow, only which records fill it. Ties keep first-stage order; a reranker that raises, or returns the wrong number of scores, raises from `assemble()`. Without one, assembly is unchanged. Scoring the pool costs a few hundred milliseconds per call on a laptop CPU.
 
+`popoto.recipes.relevance.LLMRelevanceJudge` is also a reranker: its 0–3 grades are the scores. Here it only reorders, since the assembler drops nothing for a low grade, and it sees the texts alone, with no dates, speakers or conversation. To show only what a reply needs, and nothing when nothing is, use `find_relevant` ([Relevant recall](hybrid-retrieval.md#relevant-recall-search-on-meaning-show-only-what-is-needed), Postgres only).
+
 #### Consolidated facts
 
 A model that declares `_memory_kind_field` and `_memory_sources_field` (`DefaultMemory` does) can hold facts written by [consolidation](consolidation.md) beside its turns. Facts rank like any other record; when one is selected, the turns it came from take its place (same partition, not already selected, inside the tag scope and `record_gate`, within `max_items` and `max_tokens`), and `neighbours` applies to them as usual. The context holds only original turns, rendered as before, plus any [observations](consolidation.md#observations-one-note-per-person-or-topic) selected: an observation (`memory_kind == "observation"`, written by `observe_entities`) ranks the same way but is shown as its own text, and has no thread, so `neighbours` adds nothing around it. A model that declares neither is unaffected.
@@ -10203,12 +10205,100 @@ forgotten), `recompute_stats` is a no-op, embeddings are not `.npy` files
 `max(limit, SCOPED_SEARCH_FETCH_CAP)` records overall, the window Redis's
 widening loop reaches.
 
+## Relevant recall: search on meaning, show only what is needed
+
+`popoto.recipes.relevance` (Postgres only) answers a narrower question than
+ranking does: which few stored records does a reply to *this message* need?
+Often the answer is none. A ranker always returns its top N, and the records
+that look most like a message are often look-alikes: another post of the same
+template, the same words about another subject. So relevant recall has two
+stages:
+
+1. **Find.** `Query.recall()` fuses BM25 and the vector arm over the caller's
+   candidates (`allowed=`, `scope=`, `filters=`). The vector arm finds a
+   record that shares no word with the message.
+2. **Judge.** `LLMRelevanceJudge` reads the message, the conversation before
+   it, today's date, and every candidate with its date and speaker, all in
+   one model call. It grades each candidate 0 to 3, from unrelated to needed.
+   Only grade 3 is shown (`Defaults.RELEVANCE_MIN_GRADE`), at most three
+   records (`RELEVANCE_LIMIT`), from a pool of 30 (`RELEVANCE_POOL`).
+
+```python
+import time
+from popoto.recipes.relevance import LLMRelevanceJudge, find_relevant
+
+def complete(prompt: str) -> str:      # any chat model; popoto takes no SDK
+    reply = client.messages.create(
+        model="claude-haiku-5-5", max_tokens=2000,
+        messages=[{"role": "user", "content": prompt}])
+    return "".join(b.text for b in reply.content if b.type == "text")
+
+class Memory(popoto.Model):
+    memory_id = popoto.KeyField()
+    content = popoto.StringField()
+    words = popoto.BM25Field(source="content")
+    embedding = popoto.EmbeddingField(source="content")   # configured provider
+    speaker = popoto.StringField(null=True)
+    occurred_at = popoto.DatetimeField(null=True)
+    _memory_speaker_field = "speaker"       # shown to the judge
+    _memory_time_field = "occurred_at"
+
+    class Meta:
+        backend = "postgres"
+
+hits = find_relevant(
+    Memory, "where do I find the staging login?",
+    judge=LLMRelevanceJudge(complete),
+    allowed=candidate_keys,                 # optional: the caller's own set
+    context="Sam: deploy is blocked on staging access",
+    now=time.time(),
+)
+for memory, grade in hits:                  # [] when nothing is needed
+    ...
+```
+
+The judge reads the field `text_field=` names. By default that is the source
+of the model's `BM25Field`, else of its `EmbeddingField`. Dates and speakers
+come from the fields the model declares as `_memory_time_field` and
+`_memory_speaker_field`, as `ContextAssembler` reads them. A reply with no
+readable grades raises `RelevanceJudgeError`; the judge never guesses. The
+judge is also a reranker, `ContextAssembler(reranker=judge)`, on either
+backend. On that path it only **reorders**: the assembler drops nothing for a
+low grade, and the judge sees the texts alone, with no dates, speakers or
+conversation. Use `find_relevant` for the precision.
+
+**Measured, December 2026.** The test was Valor's live recall: 100 real chat
+turns from two projects, the memory each turn could see (about 10,000 records
+and messages at the median), and blind relevance judgements by a different,
+stronger model.
+
+| | turns showing anything | results shown | relevant |
+|---|---:|---:|---:|
+| BM25 top 50 + cross-encoder, score above 0 | 62 | 168 | 27 (16%) |
+| `find_relevant`, grade 2 and up | 66 | 166 | 80 (48%) |
+| `find_relevant`, grade 3 (the default) | 44 | 80 | 57 (71%) |
+
+- **What it costs:** with Claude Haiku 5.5 as the judge, about 7,000 tokens in
+  and 600 out per message. That is about $0.001 at $0.10 and $0.50 per
+  million tokens.
+- **Latency:** 4.9 s p50 and 8.0 s p95. The judge call takes 3.6 s of that,
+  and the first stage 1.2 s.
+- **Where the models run:** nomic-embed-text runs locally through Ollama, at
+  about 0.3 GB resident in Ollama's own process. The judge is an API call.
+
+**What it does not fix.** A message that names nothing it depends on. A
+short scheduling reply or an emoji carries no words or meaning that lead to
+the fact the reply turns on. In the test, one such case stayed out of the first stage's
+top 400 on both arms, even with an LLM rewrite of the message. Searching on
+the reply being drafted, not the incoming message, is the open lever there.
+
 ## See also
 
 - [BM25Field in Models and Fields](../fields.md#bm25field) -- field configuration reference
 - [ExistenceFilter](existence-filter.md) -- Bloom filter pre-check
 - [Composite Score Query](composite-score-query.md) -- weighted score fusion (complementary to RRF)
 - [ContextAssembler](context-assembler.md) -- token-budgeted retrieval-to-injection pipeline
+- [Postgres backend: Fusion and recall()](postgres-backend.md#fusion-and-recall) -- `recall(allowed=, extra_arms=)`
 - [Agent Memory Quickstart](../guides/agent-memory-quickstart.md) -- progressive adoption guide
 
 ---
@@ -13033,6 +13123,21 @@ Source: `src/popoto/recipes/context_assembler.py`
 |----------|---------|--------------|-------------|
 | `COMPETITIVE_SUPPRESSION_SIGNAL` | 0.3 | [0.1, 0.7] | **Medium** (variance 0.053, sweep 2026-04-20 via `ContextAssemblerFamilyScenario`) |
 | `DEFAULT_SURFACING_THRESHOLD` | 0.5 | [0.1, 0.9] | Low |
+
+### Relevant recall
+
+Source: `src/popoto/recipes/relevance.py` (read at call time). Not swept. The
+grade bar was set by measurement: on Valor's 100-turn live-recall test, grade
+2 and up showed 166 results at 48% relevant, and grade 3 showed 80 at 71%
+([Relevant recall](../features/hybrid-retrieval.md#relevant-recall-search-on-meaning-show-only-what-is-needed)).
+
+| Constant | Default | Optimal Range | Sensitivity |
+|----------|---------|--------------|-------------|
+| `RELEVANCE_POOL` | 30 | not swept | Not swept: candidates the judge grades in one call |
+| `RELEVANCE_MIN_GRADE` | 3 | 2–3 | **High** (measured: 48% relevant at 2, 71% at 3) |
+| `RELEVANCE_LIMIT` | 3 | not swept | Not swept: most records shown |
+| `RELEVANCE_CANDIDATE_CHARS` | 1200 | not swept | Not swept: characters of each candidate the judge reads |
+| `RELEVANCE_CONTEXT_CHARS` | 2000 | not swept | Not swept: characters of recent conversation the judge reads |
 
 ### TrajectoryMemory
 
@@ -24936,6 +25041,24 @@ index scan. Its ranking then joins the fused statement as a ranked list.
 A record that leaves the scope between the HNSW statement and the fused one
 is filtered out again in the fused statement, like every ranked list that
 joins it.
+`allowed=` (record keys, instances or `RecordId`s) restricts every arm to a
+caller's own candidate set, such as the records one task may see. It is part
+of the predicate each arm ranks over, the HNSW statement and its count
+included, never a filter after a top-N cut, so an allowed record is found
+however far down the whole model's ranking it sits. (This differs on purpose
+from `BM25Field.search(allowed_keys=)`, which keeps the allowed records among
+the best `SCOPED_SEARCH_FETCH_CAP` overall.) An empty `allowed` returns `[]`.
+`vector_search` on the backend takes the same `allowed=`. A large set costs
+time: at about 7,000 keys, `recall` measured 0.78 s p50 against 0.28 s
+without it. `extra_arms={name: [key, ...]}` fuses lists you ranked yourself
+(a keyword search for a rewritten query, say) with `weights[name]`; they pass
+the same scope, filters and `allowed`.
+
+On the HNSW path the vector arm ranks within the whole recall condition,
+the validity gate included. Before 1.11 it ranked within the scope and
+filters only and applied the gate afterwards, so `PG_RECALL_ARM_DEPTH` closed
+records nearer the query could push a valid record out of the arm.
+
 Every scoping argument is optional, and they compose. BM25's statistics are
 **per scope** by default (`bm25_stats="scope"`): on a shared database, one
 agent's corpus must not skew another's IDF. `bm25_stats="corpus"` uses the
