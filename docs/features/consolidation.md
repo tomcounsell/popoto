@@ -105,8 +105,10 @@ already selected, not excluded, inside the `tags` scope and passing
 `record_gate`, with the selection still capped at `max_items` (and
 `max_tokens`). `neighbours` then applies to those turns as to any other. So the
 context holds only original turns, in the same rendering as before; a fact
-whose source turns are all gone adds nothing. A model that declares no kind
-field is unaffected.
+whose source turns are all gone adds nothing. (An
+[observation](#observations-one-note-per-person-or-topic), if you write them,
+is the one exception: it is shown as its own text.) A model that declares no
+kind field is unaffected.
 
 Why the turns and not the fact: a fact is a summary, and a question often needs
 a detail the summary dropped, while the original turns, with `neighbours`,
