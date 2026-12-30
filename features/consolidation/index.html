@@ -823,6 +823,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#observations-one-note-per-person-or-topic" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Observations: one note per person or topic
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3348,6 +3359,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#observations-one-note-per-person-or-topic" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Observations: one note per person or topic
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3487,8 +3509,10 @@ already selected, not excluded, inside the <code>tags</code> scope and passing
 <code>record_gate</code>, with the selection still capped at <code>max_items</code> (and
 <code>max_tokens</code>). <code>neighbours</code> then applies to those turns as to any other. So the
 context holds only original turns, in the same rendering as before; a fact
-whose source turns are all gone adds nothing. A model that declares no kind
-field is unaffected.</p>
+whose source turns are all gone adds nothing. (An
+<a href="#observations-one-note-per-person-or-topic">observation</a>, if you write them,
+is the one exception: it is shown as its own text.) A model that declares no
+kind field is unaffected.</p>
 <p>Why the turns and not the fact: a fact is a summary, and a question often needs
 a detail the summary dropped, while the original turns, with <code>neighbours</code>,
 carry the detail and the conversation around it. Measured on LoCoMo's
@@ -3506,6 +3530,42 @@ per one to three turns in conversational data), with
 <p>One model call per thread, over the thread's text. A thread of 20 turns is a
 few thousand tokens in and a few hundred to a thousand out; on a small model
 that is a fraction of a cent. Calls happen only in <code>consolidate_thread</code>.</p>
+<h2 id="observations-one-note-per-person-or-topic">Observations: one note per person or topic<a class="headerlink" href="#observations-one-note-per-person-or-topic" title="Permanent link">&para;</a></h2>
+<p>Facts are per conversation. A question like "what has Sam painted?" or "how
+many trips did I take?" needs every matching fact from every conversation, and
+a fixed context budget may not hold them all. <code>observe_entities</code> reads all of
+an agent's facts, oldest first, and writes one running note per subject and
+kind of thing ("Sam's paintings: lake sunrise 2022; sunset 2023-10-06; horse
+2023-08-...", "the user's car: ... latest ..."), each listing its items with
+dates, a count when they can be counted, and the latest value of anything that
+changed:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">popoto.recipes.consolidation</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>    <span class="n">OBSERVATION_MERGE_PROMPT</span><span class="p">,</span> <span class="n">OBSERVATION_PROMPT</span><span class="p">,</span> <span class="n">ChatExtractionProvider</span><span class="p">,</span> <span class="n">observe_entities</span><span class="p">,</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="p">)</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">result</span> <span class="o">=</span> <span class="n">observe_entities</span><span class="p">(</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="n">DefaultMemory</span><span class="p">,</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>    <span class="s2">"agent-1"</span><span class="p">,</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="n">ChatExtractionProvider</span><span class="p">(</span><span class="n">complete</span><span class="p">,</span> <span class="n">prompt</span><span class="o">=</span><span class="n">OBSERVATION_PROMPT</span><span class="p">),</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>    <span class="n">merge_provider</span><span class="o">=</span><span class="n">ChatExtractionProvider</span><span class="p">(</span><span class="n">complete</span><span class="p">,</span> <span class="n">prompt</span><span class="o">=</span><span class="n">OBSERVATION_MERGE_PROMPT</span><span class="p">),</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="p">)</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="n">result</span><span class="o">.</span><span class="n">status</span>   <span class="c1"># "observed", "unchanged", "empty" or "failed"</span>
+</code></pre></div>
+<p>An observation is a record with <code>memory_kind == "observation"</code>, <code>derived_from</code>
+holding its facts' keys, no <code>thread</code> (never a neighbour), and its latest
+fact's date. Unlike a fact, a selected observation is shown as its own text:
+it is the aggregate. Facts are sent in chunks of <code>OBSERVATION_CHUNK</code>; the
+chunks' notes about one subject are merged by <code>merge_provider</code>. Re-running on
+unchanged facts makes no call; changed facts replace exactly the observations
+<code>ObservationState</code> lists; a failure writes nothing. Observations count toward
+the per-agent cap like facts. Call it after consolidating, when an agent's
+facts have changed (end of day, say); nothing runs it automatically.</p>
+<p>Measured (December 2026, Muse Ember answers and judge, reranker on, each
+question's context capped at the baseline's size): LongMemEval-S 88.2 / 89.0
+on two baseline runs to 91.0 with observations, and its multi-session
+questions ("how many ...", "how much in total ...") 73.7 / 74.4 to 82.0;
+LoCoMo unchanged at 84.9. Writing them cost about $0.0005 per conversation
+history on that model. See the round-4 section of the benchmarks page.</p>
 
 
 

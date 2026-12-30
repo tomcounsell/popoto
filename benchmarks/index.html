@@ -5147,6 +5147,134 @@ second OpenRouter account), all measured per call. Artifacts: <code>tests/benchm
 <a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="c1"># LongMemEval's official per-type prompts instead of Mem0's:</span>
 <a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>python<span class="w"> </span>-m<span class="w"> </span>tests.benchmarks.hill_climb<span class="w"> </span>rejudge<span class="w"> </span>RUN.json<span class="w"> </span>OUT.json<span class="w"> </span>--models<span class="w"> </span>gpt-oss-120b-judge<span class="w"> </span>--protocol<span class="w"> </span>lme-official
 </code></pre></div>
+<h4 id="round-4-multi-session-and-inference-about-a-person-december-2026">Round 4: multi-session and inference about a person (December 2026)<a class="headerlink" href="#round-4-multi-session-and-inference-about-a-person-december-2026" title="Permanent link">&para;</a></h4>
+<p>Same model pair (<code>--models muse-ember-1.1</code>), consolidation and reranker on,
+<code>--neighbours 1</code>, every arm's context capped at the baseline's per-question
+token count. "Before" is today's setup run twice (identical runs, to measure
+noise: LongMemEval-S moved 0.8 overall and 0.7 on multi-session between them;
+LoCoMo's 96 person-inference questions moved up to 5.2 across runs).</p>
+<p><strong>Step 1, observations</strong> (<code>observe_entities</code>, one running note per person or
+topic from the facts of every conversation). Source of the gain: popoto.</p>
+<table>
+<thead>
+<tr>
+<th>LongMemEval-S category (n)</th>
+<th style="text-align: right;">before (two runs)</th>
+<th style="text-align: right;">after</th>
+<th>Hindsight OSS-20B / OSS-120B / Gemini-3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>multi-session (133)</td>
+<td style="text-align: right;">73.7 / 74.4</td>
+<td style="text-align: right;"><strong>82.0</strong></td>
+<td>79.7 / 81.2 / 87.2</td>
+</tr>
+<tr>
+<td>temporal-reasoning (133)</td>
+<td style="text-align: right;">87.2 / 89.5</td>
+<td style="text-align: right;">88.7</td>
+<td>79.7 / 85.7 / 91.0</td>
+</tr>
+<tr>
+<td>knowledge-update (78)</td>
+<td style="text-align: right;">96.2 / 96.2</td>
+<td style="text-align: right;">96.2</td>
+<td>84.6 / 92.3 / 94.9</td>
+</tr>
+<tr>
+<td>single-session-preference (30)</td>
+<td style="text-align: right;">90.0 / 90.0</td>
+<td style="text-align: right;">90.0</td>
+<td>66.7 / 86.7 / 80.0</td>
+</tr>
+<tr>
+<td>single-session-user (70)</td>
+<td style="text-align: right;">98.6 / 98.6</td>
+<td style="text-align: right;">100.0</td>
+<td>95.7 / 100.0 / 97.1</td>
+</tr>
+<tr>
+<td>single-session-assistant (56)</td>
+<td style="text-align: right;">100.0 / 100.0</td>
+<td style="text-align: right;">100.0</td>
+<td>94.6 / 98.2 / 96.4</td>
+</tr>
+<tr>
+<td>overall (500)</td>
+<td style="text-align: right;">88.2 / 89.0</td>
+<td style="text-align: right;"><strong>91.0</strong></td>
+<td>83.6 / 89.0 / 91.4</td>
+</tr>
+</tbody>
+</table>
+<p>Paired: overall +2.8 [+1.1, +4.5] and +2.0 [+0.4, +3.6] against the two
+baseline runs, multi-session +8.3 [+3.2, +13.4] and +7.5 [+2.6, +12.5]; no
+category falls beyond its interval. Mean context 7,301 tokens against about
+7,500. On LoCoMo the notes change nothing measurable (84.9 -&gt; 84.9; lists
++1.7, person inference -4.2 [-9.9, +1.5], inside its swing). Compare outputs:
+<code>tests/benchmarks/results/external/hill_climb_2026_12_round4/compare_lme.txt</code>,
+<code>compare_locomo.txt</code>.</p>
+<table>
+<thead>
+<tr>
+<th>LoCoMo category (n)</th>
+<th style="text-align: right;">round 3</th>
+<th style="text-align: right;">before</th>
+<th style="text-align: right;">step 1</th>
+<th>Hindsight OSS-20B / OSS-120B / Gemini-3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 cross-session lists (282)</td>
+<td style="text-align: right;">75.5</td>
+<td style="text-align: right;">77.7</td>
+<td style="text-align: right;">79.4</td>
+<td>74.1 / 76.8 / 86.2</td>
+</tr>
+<tr>
+<td>2 temporal (321)</td>
+<td style="text-align: right;">86.0</td>
+<td style="text-align: right;">86.3</td>
+<td style="text-align: right;">85.7</td>
+<td>76.3 / 79.4 / 83.8</td>
+</tr>
+<tr>
+<td>3 inference about a person (96)</td>
+<td style="text-align: right;">56.2</td>
+<td style="text-align: right;">60.4</td>
+<td style="text-align: right;">56.2</td>
+<td>64.6 / 62.5 / 70.8</td>
+</tr>
+<tr>
+<td>4 single fact (841)</td>
+<td style="text-align: right;">89.3</td>
+<td style="text-align: right;">89.5</td>
+<td style="text-align: right;">89.7</td>
+<td>91.0 / 93.7 / 95.1</td>
+</tr>
+<tr>
+<td>overall (1,540)</td>
+<td style="text-align: right;">84.0</td>
+<td style="text-align: right;">84.9</td>
+<td style="text-align: right;">84.9</td>
+<td>83.2 / 85.7 / 89.6</td>
+</tr>
+</tbody>
+</table>
+<p>Tried and not kept (numbers in <code>.../hill_climb_2026_12_round4/not_landed/</code>):
+the reranker scoring <code>"Speaker: text"</code> (LoCoMo 85.7: more gold evidence in the
+context on lists and person inference, but neither category's score moved:
++0.0 and +2.1 [-3.7, +7.8]); and the context laid out one conversation at a
+time, groups by best match or oldest first (LongMemEval-S multi-session 79.7
+and 81.2 against 82.0).</p>
+<p>Hindsight's figures are self-reported ("Hindsight is 20/20", arXiv:2512.12818v1)
+and judged by gpt-oss-120b; ours by Muse Ember on the Mem0 prompt. Each
+target-category gain was selected and measured on the same questions (the
+full run re-asks the iteration questions at temperature 0), so read the
+intervals, not the third decimal.</p>
 <h4 id="earlier-result-judged-accuracy-036-on-a-two-dialogue-subset">Earlier result: judged accuracy 0.36 on a two-dialogue subset<a class="headerlink" href="#earlier-result-judged-accuracy-036-on-a-two-dialogue-subset" title="Permanent link">&para;</a></h4>
 <p><strong>LoCoMo, lexical retrieval, judged answer accuracy: 0.3636.</strong> Scored items
 n=77 (100 questions sampled, 23 adversarial items excluded because the Mem0/GAM

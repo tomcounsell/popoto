@@ -1906,8 +1906,10 @@ already selected, not excluded, inside the `tags` scope and passing
 `record_gate`, with the selection still capped at `max_items` (and
 `max_tokens`). `neighbours` then applies to those turns as to any other. So the
 context holds only original turns, in the same rendering as before; a fact
-whose source turns are all gone adds nothing. A model that declares no kind
-field is unaffected.
+whose source turns are all gone adds nothing. (An
+[observation](#observations-one-note-per-person-or-topic), if you write them,
+is the one exception: it is shown as its own text.) A model that declares no
+kind field is unaffected.
 
 Why the turns and not the fact: a fact is a summary, and a question often needs
 a detail the summary dropped, while the original turns, with `neighbours`,
@@ -1930,6 +1932,48 @@ per one to three turns in conversational data), with
 One model call per thread, over the thread's text. A thread of 20 turns is a
 few thousand tokens in and a few hundred to a thousand out; on a small model
 that is a fraction of a cent. Calls happen only in `consolidate_thread`.
+
+## Observations: one note per person or topic
+
+Facts are per conversation. A question like "what has Sam painted?" or "how
+many trips did I take?" needs every matching fact from every conversation, and
+a fixed context budget may not hold them all. `observe_entities` reads all of
+an agent's facts, oldest first, and writes one running note per subject and
+kind of thing ("Sam's paintings: lake sunrise 2022; sunset 2023-10-06; horse
+2023-08-...", "the user's car: ... latest ..."), each listing its items with
+dates, a count when they can be counted, and the latest value of anything that
+changed:
+
+```python
+from popoto.recipes.consolidation import (
+    OBSERVATION_MERGE_PROMPT, OBSERVATION_PROMPT, ChatExtractionProvider, observe_entities,
+)
+
+result = observe_entities(
+    DefaultMemory,
+    "agent-1",
+    ChatExtractionProvider(complete, prompt=OBSERVATION_PROMPT),
+    merge_provider=ChatExtractionProvider(complete, prompt=OBSERVATION_MERGE_PROMPT),
+)
+result.status   # "observed", "unchanged", "empty" or "failed"
+```
+
+An observation is a record with `memory_kind == "observation"`, `derived_from`
+holding its facts' keys, no `thread` (never a neighbour), and its latest
+fact's date. Unlike a fact, a selected observation is shown as its own text:
+it is the aggregate. Facts are sent in chunks of `OBSERVATION_CHUNK`; the
+chunks' notes about one subject are merged by `merge_provider`. Re-running on
+unchanged facts makes no call; changed facts replace exactly the observations
+`ObservationState` lists; a failure writes nothing. Observations count toward
+the per-agent cap like facts. Call it after consolidating, when an agent's
+facts have changed (end of day, say); nothing runs it automatically.
+
+Measured (December 2026, Muse Ember answers and judge, reranker on, each
+question's context capped at the baseline's size): LongMemEval-S 88.2 / 89.0
+on two baseline runs to 91.0 with observations, and its multi-session
+questions ("how many ...", "how much in total ...") 73.7 / 74.4 to 82.0;
+LoCoMo unchanged at 84.9. Writing them cost about $0.0005 per conversation
+history on that model. See the round-4 section of the benchmarks page.
 
 ---
 
@@ -9309,7 +9353,7 @@ With a reranker the pull path fetches a wider fused pool (`max_items * RERANK_CA
 
 #### Consolidated facts
 
-A model that declares `_memory_kind_field` and `_memory_sources_field` (`DefaultMemory` does) can hold facts written by [consolidation](consolidation.md) beside its turns. Facts rank like any other record; when one is selected, the turns it came from take its place (same partition, not already selected, inside the tag scope and `record_gate`, within `max_items` and `max_tokens`), and `neighbours` applies to them as usual. The context holds only original turns, rendered as before. A model that declares neither is unaffected.
+A model that declares `_memory_kind_field` and `_memory_sources_field` (`DefaultMemory` does) can hold facts written by [consolidation](consolidation.md) beside its turns. Facts rank like any other record; when one is selected, the turns it came from take its place (same partition, not already selected, inside the tag scope and `record_gate`, within `max_items` and `max_tokens`), and `neighbours` applies to them as usual. The context holds only original turns, rendered as before, plus any [observations](consolidation.md#observations-one-note-per-person-or-topic) selected: an observation (`memory_kind == "observation"`, written by `observe_entities`) ranks the same way but is shown as its own text, and has no thread, so `neighbours` adds nothing around it. A model that declares neither is unaffected.
 
 #### Answering from the assembled context
 
@@ -14531,6 +14575,56 @@ python -m tests.benchmarks.hill_climb rejudge RUN.json OUT.json --models gpt-oss
 # LongMemEval's official per-type prompts instead of Mem0's:
 python -m tests.benchmarks.hill_climb rejudge RUN.json OUT.json --models gpt-oss-120b-judge --protocol lme-official
 ```
+
+#### Round 4: multi-session and inference about a person (December 2026)
+
+Same model pair (`--models muse-ember-1.1`), consolidation and reranker on,
+`--neighbours 1`, every arm's context capped at the baseline's per-question
+token count. "Before" is today's setup run twice (identical runs, to measure
+noise: LongMemEval-S moved 0.8 overall and 0.7 on multi-session between them;
+LoCoMo's 96 person-inference questions moved up to 5.2 across runs).
+
+**Step 1, observations** (`observe_entities`, one running note per person or
+topic from the facts of every conversation). Source of the gain: popoto.
+
+| LongMemEval-S category (n) | before (two runs) | after | Hindsight OSS-20B / OSS-120B / Gemini-3 |
+|---|---:|---:|---|
+| multi-session (133) | 73.7 / 74.4 | **82.0** | 79.7 / 81.2 / 87.2 |
+| temporal-reasoning (133) | 87.2 / 89.5 | 88.7 | 79.7 / 85.7 / 91.0 |
+| knowledge-update (78) | 96.2 / 96.2 | 96.2 | 84.6 / 92.3 / 94.9 |
+| single-session-preference (30) | 90.0 / 90.0 | 90.0 | 66.7 / 86.7 / 80.0 |
+| single-session-user (70) | 98.6 / 98.6 | 100.0 | 95.7 / 100.0 / 97.1 |
+| single-session-assistant (56) | 100.0 / 100.0 | 100.0 | 94.6 / 98.2 / 96.4 |
+| overall (500) | 88.2 / 89.0 | **91.0** | 83.6 / 89.0 / 91.4 |
+
+Paired: overall +2.8 [+1.1, +4.5] and +2.0 [+0.4, +3.6] against the two
+baseline runs, multi-session +8.3 [+3.2, +13.4] and +7.5 [+2.6, +12.5]; no
+category falls beyond its interval. Mean context 7,301 tokens against about
+7,500. On LoCoMo the notes change nothing measurable (84.9 -> 84.9; lists
++1.7, person inference -4.2 [-9.9, +1.5], inside its swing). Compare outputs:
+`tests/benchmarks/results/external/hill_climb_2026_12_round4/compare_lme.txt`,
+`compare_locomo.txt`.
+
+| LoCoMo category (n) | round 3 | before | step 1 | Hindsight OSS-20B / OSS-120B / Gemini-3 |
+|---|---:|---:|---:|---|
+| 1 cross-session lists (282) | 75.5 | 77.7 | 79.4 | 74.1 / 76.8 / 86.2 |
+| 2 temporal (321) | 86.0 | 86.3 | 85.7 | 76.3 / 79.4 / 83.8 |
+| 3 inference about a person (96) | 56.2 | 60.4 | 56.2 | 64.6 / 62.5 / 70.8 |
+| 4 single fact (841) | 89.3 | 89.5 | 89.7 | 91.0 / 93.7 / 95.1 |
+| overall (1,540) | 84.0 | 84.9 | 84.9 | 83.2 / 85.7 / 89.6 |
+
+Tried and not kept (numbers in `.../hill_climb_2026_12_round4/not_landed/`):
+the reranker scoring `"Speaker: text"` (LoCoMo 85.7: more gold evidence in the
+context on lists and person inference, but neither category's score moved:
++0.0 and +2.1 [-3.7, +7.8]); and the context laid out one conversation at a
+time, groups by best match or oldest first (LongMemEval-S multi-session 79.7
+and 81.2 against 82.0).
+
+Hindsight's figures are self-reported ("Hindsight is 20/20", arXiv:2512.12818v1)
+and judged by gpt-oss-120b; ours by Muse Ember on the Mem0 prompt. Each
+target-category gain was selected and measured on the same questions (the
+full run re-asks the iteration questions at temperature 0), so read the
+intervals, not the third decimal.
 
 #### Earlier result: judged accuracy 0.36 on a two-dialogue subset
 
