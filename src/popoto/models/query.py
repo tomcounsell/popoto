@@ -3797,6 +3797,8 @@ class Query:
         bm25_stats: str = "scope",
         k: int = 60,
         as_of: Optional[float] = None,
+        allowed: Optional[Any] = None,
+        extra_arms: Optional[dict[str, Any]] = None,
     ) -> list[tuple[Any, float]]:
         """``[PG-only]`` Hybrid recall: BM25, vector and decay arms fused by
         weighted RRF, ``score = Σ weight / (k + rank)``, returning
@@ -3839,6 +3841,16 @@ class Query:
                 a record closed at or before it, or starting after it, is
                 left out of **every** arm, as ``top_by_decay`` and the
                 assembler leave it out; a model without one is unaffected.
+            allowed: Record keys (strings, or instances / ``RecordId``s) to
+                search among; ``None`` searches every record. A hard
+                restriction on every arm's domain, not a filter after a
+                top-N cut: an allowed record is ranked against the other
+                allowed records only, however far down the whole model's
+                ranking it sits. An empty collection returns ``[]``.
+            extra_arms: Already-ranked key lists, ``{name: [key, ...]}``,
+                fused beside the SQL arms with ``weights[name]`` (default
+                ``1.0``) -- e.g. a keyword search for a rewritten query.
+                They pass the same scope, filters and ``allowed``.
 
         Every scoping argument is optional, and they compose (``AND``).
         """
@@ -3863,6 +3875,12 @@ class Query:
             decay=self._relevance_arm(),
             validity_field=QueryBuilder._validity_gate_field(self.model_class),
             as_of=as_of,
+            allowed=None if allowed is None else _recall_keys(allowed),
+            extra_arms=(
+                None
+                if extra_arms is None
+                else {n: _recall_keys(v) for n, v in extra_arms.items()}
+            ),
         )
         out = []
         for row, score in rows:
@@ -4857,3 +4875,19 @@ class Query:
         if not values and not no_track:
             await to_thread(_fire_on_read, model, objects)
         return objects
+
+
+def _recall_keys(items: Any) -> list[str]:
+    """Record keys for ``recall(allowed=, extra_arms=)``: strings as given,
+    instances by their ``db_key``, ``RecordId``s by ``canonical``."""
+    out = []
+    for item in items:
+        if isinstance(item, str):
+            out.append(item)
+        elif hasattr(item, "canonical"):
+            out.append(str(item.canonical))
+        elif hasattr(item, "db_key"):
+            out.append(item.db_key.redis_key)
+        else:
+            out.append(str(item))
+    return out
