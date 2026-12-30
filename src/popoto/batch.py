@@ -119,6 +119,9 @@ class Batch(GuardedPipeline):
     nothing here sends a byte to Redis that the plain pipeline would not."""
 
     _pg: Optional[tuple[Any, contextlib.ExitStack, Any]] = None
+    # Redis cannot see queued SADDs during pre_save. Track the owner of
+    # each pending unique key index until redis-py resets the pipeline.
+    _unique_key_owners: Optional[dict[str, str]] = None
 
     # -- the Postgres side -------------------------------------------------
 
@@ -291,6 +294,7 @@ class Batch(GuardedPipeline):
         return []
 
     def reset(self) -> None:  # type: ignore[override]
+        self._unique_key_owners = None
         if self._popoto_async_unit() and not _in_bridge():
             self._popoto_discard_later()
         else:

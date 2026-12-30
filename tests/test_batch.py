@@ -41,6 +41,16 @@ class Gadget(popoto.Model):
     size = popoto.IntField(null=True)
 
 
+class BatchAccount(popoto.Model):
+    name = popoto.UniqueKeyField()
+    agent = popoto.KeyField()
+
+
+class BatchAlias(popoto.Model):
+    name = popoto.UniqueKeyField()
+    alias = popoto.UniqueKeyField()
+
+
 def test_batch_returns_a_real_redis_pipeline():
     pipe = popoto.batch()
     try:
@@ -134,6 +144,73 @@ def test_save_returns_the_batch_for_chaining():
     pipe.execute()
     assert Gadget.query.get(name="c").size == 1
     _wipe()
+
+
+def test_batch_refuses_a_second_owner_of_a_unique_key():
+    with popoto.batch() as pipe:
+        first = BatchAccount(name="shared", agent="a")
+        first.save(pipeline=pipe)
+        first.save(pipeline=pipe)
+        with pytest.raises(popoto.exceptions.ModelException, match="Unique"):
+            BatchAccount(name="shared", agent="b").save(pipeline=pipe)
+        BatchAccount(name="other", agent="b").save(pipeline=pipe)
+        pipe.execute()
+
+    assert sorted((o.name, o.agent) for o in BatchAccount.query.all()) == [
+        ("other", "b"),
+        ("shared", "a"),
+    ]
+
+
+def test_rejected_save_leaves_its_other_unique_key_available():
+    with popoto.batch() as pipe:
+        BatchAlias(name="one", alias="taken").save(pipeline=pipe)
+        BatchAlias(name="two", alias="taken").save(pipeline=pipe, ignore_errors=True)
+        BatchAlias(name="two", alias="free").save(pipeline=pipe)
+        pipe.execute()
+
+    assert sorted((o.name, o.alias) for o in BatchAlias.query.all()) == [
+        ("one", "taken"),
+        ("two", "free"),
+    ]
+
+
+def test_reusing_a_batch_forgets_previous_unique_key_claims():
+    with popoto.batch() as pipe:
+        BatchAccount(name="shared", agent="a").save(pipeline=pipe)
+        pipe.reset()
+        BatchAccount(name="shared", agent="b").save(pipeline=pipe)
+        pipe.execute()
+        BatchAccount.query.get(name="shared").delete()
+        BatchAccount(name="shared", agent="c").save(pipeline=pipe)
+        pipe.execute()
+
+    assert BatchAccount.query.get(name="shared").agent == "c"
+
+
+def test_queued_delete_releases_a_queued_unique_key():
+    with popoto.batch() as pipe:
+        first = BatchAccount(name="shared", agent="a")
+        first.save(pipeline=pipe)
+        first.delete(pipeline=pipe)
+        BatchAccount(name="shared", agent="b").save(pipeline=pipe)
+        pipe.execute()
+
+    assert BatchAccount.query.get(name="shared").agent == "b"
+
+
+@pytest.mark.redis_only(reason="Postgres does not support key migration")
+def test_migrating_a_queued_key_moves_its_unique_claim():
+    with popoto.batch() as pipe:
+        first = BatchAccount(name="shared", agent="a")
+        first.save(pipeline=pipe)
+        first.agent = "b"
+        first.save(pipeline=pipe, migrate_key=True)
+        with pytest.raises(popoto.exceptions.ModelException, match="Unique"):
+            BatchAccount(name="shared", agent="a").save(pipeline=pipe)
+        pipe.execute()
+
+    assert BatchAccount.query.get(name="shared").agent == "b"
 
 
 def test_a_batch_that_is_reset_writes_nothing():
