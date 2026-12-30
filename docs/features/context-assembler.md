@@ -245,16 +245,16 @@ Memories:
 Question: {question}
 
 How to answer:
-- Use only the memories as your source of facts.
+- Take facts about the people and events only from the memories. You may use general knowledge to interpret them (where a named place is, what a job or condition usually involves).
 - Attribute facts to the right person: "I" in a memory is that memory's speaker. When the question says "I" or "my", it means the user asking.
 - Resolve relative times ("yesterday", "last week", "next month") against the date of the memory they appear in, and answer with the resulting date or period. Work out durations and "how long ago" from the dates given.
 - If the answer is spread over several memories, combine all of them: list, count, add up or compare across them, counting each thing once.
 - If memories disagree, the most recent one is current, unless the question asks about an earlier time.
-- If the question asks what someone would like, prefer or do, infer it from what the memories show about them.
+- If the question asks what someone would like, prefer or do, infer it from what the memories show about them. When the question asks what is likely or possible, give the likeliest answer the memories support and say it is a guess, rather than saying you do not know.
 - Answer concisely. Say you do not have the information only if no memory is relevant to the question.
 ```
 
-On LoCoMo it lifted judged accuracy by about 12 points over a minimal "answer only from these memories, or say you don't know" prompt, with the same retrieved memories (`gpt-4o-mini`; see [Benchmarks](../benchmarks.md)). That gain belongs to the prompt, not to retrieval.
+On LoCoMo it lifted judged accuracy by about 12 points over a minimal "answer only from these memories, or say you don't know" prompt, with the same retrieved memories (`gpt-4o-mini`; see [Benchmarks](../benchmarks.md)). That gain belongs to the prompt, not to retrieval. Two lines were changed in December 2026 (round 4 of the benchmark climb): the model may now use general knowledge to *interpret* what the memories say (a named city's state, what a job usually involves), while facts about the people still come only from the memories; and a "what is likely" question gets a marked guess instead of a refusal. On LoCoMo's questions that ask for an inference about a person this lifted judged accuracy from 56 to 66, with no category falling on LoCoMo or LongMemEval-S. If your application must never answer beyond its stored memories, keep the earlier line, "Use only the memories as your source of facts." (`--answer-prompt reference` in the harness).
 
 ### Injection suppression: `exclude_keys`
 
