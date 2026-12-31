@@ -171,3 +171,66 @@ In `tests/test_relevance_judge.py` (pure) and
   judge brings into the judged pool a record the incoming query alone
   leaves out (the story-19 shape, with made-up text).
 - The affected suites, plus ruff, black and the mypy ratchet.
+
+## Outcome (2026-12-31)
+
+Built `split_sentences` and `sentence_arm` on the branch. The critique's
+findings went into the build:
+- **Sentence rule:** a sentence ends only before a capital, a digit or a
+  non-Latin character, and a bullet counts only at the start of a line.
+- **Decay arm:** left out of each sentence search unless `weights=` says
+  otherwise.
+- **Arm C:** passes the draft in its own labelled block after the message,
+  so it doesn't use the conversation slot. It never hit the 2,000-character
+  cut.
+- **Results:** reported on all 100 turns and on the 61 that had a draft.
+
+Not merged.
+
+**Harness.** Rebuilt again, and kept this time: scripts only, in Valor's
+private folder. A fresh seeded December sample gave a median candidate set
+of 10,294, close to the earlier ~10,000. Documents are cut at 2,000
+characters, against 4,000 before, to halve embedding time.
+
+**100 turns** (product judge Haiku 5.5; blind labels from Sonnet 5.6 on the
+incoming message):
+
+| Arm | turns showing | shown | relevant |
+|---|---:|---:|---:|
+| A, incoming message (as merged) | 55 | 93 | 57 (61%) |
+| B, + each draft sentence, fused | 61 | 114 | 68 (60%) |
+| C, B's pool, judge reads the draft | 65 | 115 | 69 (60%) |
+
+On the 61 turns with a draft, A is 47/79 (59%), B 58/100 (58%) and C 59/101
+(58%).
+
+**Stories:** three runs each of A, B and C, and two of D, a variant that
+unions each sentence's own top 3.
+- **Story 18:** shown for its first query message on A and B every run,
+  and on C in 1 of 3 runs.
+- **Story 19:** not shown on any arm in any run.
+- **Story 18, first stage:** B lifts the right message from 43rd and 44th to
+  21st and 19th for the other two query messages. That is inside the pool,
+  but the judge grades other records above it.
+- **Story 19, first stage:**
+  - Each sentence searched alone ranks the right message 10th, 12th and
+    12th, which reproduces the probe.
+  - The best-rank merge interleaves sentences. With *n* sentences, a 10th
+    place lands near position 10*n* of the arm, and fused it ranks 67th.
+  - For two of the three later query messages, the sentence that finds it
+    is the 16th of a 42-sentence draft, past the 12-sentence cap.
+  - A record quoting the right message word for word was shown
+    occasionally, and only by the arms whose judge reads the draft (C, D).
+- **Bias:** one of story 18's stand-in drafts already names the answer,
+  so B and C are probably optimistic there.
+
+**Cost per message:**
+- **Embedding calls:** 1 + sentences, a median of 4 on drafted turns. The
+  cap was hit on 4 of 61.
+- **Sentence searches:** 3.1 s p50 and 9.9 s p95 locally. Embedding is
+  0.08 s of that. The rest is SQL, one `recall` per sentence over about
+  10,000 allowed keys.
+- **Judge:** about $0.0012 against $0.0011, and 4.0 s against 3.8 s p50.
+- **End to end:** 8.3 s p50 and 16.8 s p95 on drafted turns, against 5.2 s
+  and 8.8 s.
+- **Eval spend:** about $0.95.
