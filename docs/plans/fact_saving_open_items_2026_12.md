@@ -194,3 +194,87 @@ this plan.
 - **The stale "does not have one yet" fact stays.** Rule 2 aims at it. If it
   persists, the closing fact still answers the question, and the report says it
   persisted.
+
+## Outcome (2026-12-31): nothing lands in the library
+
+Measured in the recall eval, one build turn. Consolidation model
+`meta/muse-ember-1.1` (Meta endpoint, reasoning minimal, as the benchmarks call
+it); the judge is Haiku 5.5 as merged; blind labels are Sonnet 5.6. All 2,004
+thread passes some query sees were consolidated, about 20,000 facts per arm.
+Spend: $2.93 on the team key, an upper bound because the key is shared.
+
+**Reachability (checked before spend).** Seven of the eight story queries can
+see a pass holding the right message. For one 19a query the right message is
+in the chat's excluded last 20, so a fact sourced only from it is left out by
+design.
+
+**What each prompt saved from story 19's message.**
+- Today's prompt (F0): "Tom gave a <tracker> API key located in the <vault>",
+  plus "Valor did not yet have a key".
+- Rule 1 (F1): in the pass 19a sees, "On 2026-11-06 Tom gave Valor the
+  <tracker> API key Tom had been asked to provide … it no longer waits on Tom".
+  In the thread's final pass the closing clause was dropped again.
+- Across all facts, rule 1 tripled the facts about waits (476 to 1,518) and
+  wrote 136 that close one. Rule 2 (F1b) changed little: 1,426 and 135, and
+  the stale "does not have one yet" fact still appeared.
+
+**Stories** (two runs each; shown in the top 3, as the message or a fact or
+observation sourced from it):
+
+| Arm | 18 (3 queries) | 19a (2) | 19b (3) |
+|---|---|---|---|
+| A, messages and records | 1st query, by the message | none | none |
+| F0, + facts, today's prompt | 1st query, by a fact | none | none |
+| F1, + facts, rule 1 | 1st query, by a fact | none | none |
+| F1b, + facts, rules 1+2 | none | none | none |
+| F1 + observations, today's prompt | 1st query, 1 of 2 runs | none | none |
+| F1 + observations with open items | 1st or 2nd query, 1 of 2 runs each | none | none |
+
+Why story 19 still misses, first stage only:
+- **19a, first query:** the closing fact ranks 298th, and the message 235th.
+- **19b ("set a catch-up call when you've collected a list of all the things
+  waiting on me"):** the fact is outside the top 400. It answers one settled
+  item; the query asks for the whole open list.
+- **Open items in observations** (a nightly `observe_entities` with a rule to
+  list each person's open and settled items). It wrote "still waits on Tom"
+  notes of up to 85 items. None used the closing fact, and the best ranked 49th
+  for the 19b query. With the sender's name put before the query text, the
+  best ranked 14th. The query says "me" and the note names the person.
+- The notes also show the later state: a few days on, a key under Valor's own
+  account was again waiting on Tom. Story 19's right message was settled for
+  a while, then partly reopened.
+
+**100 turns** (seed 20261231; shown and relevant, two runs):
+
+| Arm | run 1 | run 2 |
+|---|---:|---:|
+| A | 52/88 (59%) | 57/91 (63%), 2 errors: Postgres pool contention |
+| F0 | 57/90 (63%) | 63/94 (67%) |
+| F1 | 55/87 (63%) | 56/95 (59%) |
+
+Facts were shown 11 to 19 times per run and labelled relevant 55-84% of the
+time. Adding today's facts is about +4 points in both runs. That is the same
+size as the run-to-run spread, so it is suggestive, not shown. Rule 1 is no
+better than today's prompt.
+
+**Result against the landing rules.** Step 1 fails rule 1: story 19 is shown
+on no arm, so the prompt change is not landed. Step 2 was built in the eval
+only and fails the same way. The LoCoMo run of rule 1 was stopped at 690 of
+1,986 questions once the story result was known, and LongMemEval-S was not
+run. No benchmark number is claimed. The library, its docs and its tests are
+unchanged.
+
+**What the measurement does show.**
+- Consolidating chats helps on its own. Story 18's decision is found as a fact
+  (10th to 12th in the first stage, against 30th to 93rd for the message), and
+  the 100-turn precision is at or above the no-facts arm. Adopting it is on
+  the application's side: call `consolidate_thread` on chat threads as they
+  go quiet.
+- A question like "everything waiting on me" is a list query. A ledger of
+  open items answers it, and similarity search over memories does not. An
+  application that tracks asks and waits as structured state answers it
+  directly.
+- Leads, not built: put the speaker's name before the query text when
+  searching (it moved the open-items note from 49th to 14th). Write the
+  closing fact into the person's observation, which the chunked observation
+  pass dropped.
