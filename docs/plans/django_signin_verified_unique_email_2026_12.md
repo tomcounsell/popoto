@@ -40,10 +40,23 @@ if any([login_code and user.verify_login_code(login_code),
      fix, clearing a pre-verification password makes that state common, so
      it must return False.
 
-Exposure as shipped is narrow: the base `User` has no `email` field, so only
-a project that subclasses or copies the model with one is reachable. The
-cause is fixed at the source anyway. No fixed version is on PyPI; the
-mitigation until a release is in the CHANGELOG entry (below).
+Exposure as shipped is narrow. `auth_backend.py` does `from .user import
+User` and queries that class; there is no setting or hook pointing the
+backend at an app's model, and the base `User` has no `email` field, so the
+shipped backend's `filter(email=...)` raises. A project that merely
+subclasses `User` does not reach the backend at all. Only a project that
+**copies the backend, or patches `auth_backend.User`** (as the existing
+tests do) to a model with an email field is exposed. The cause is fixed at
+the source anyway. No fixed version is on PyPI; the mitigation until a
+release is in the CHANGELOG entry (below).
+
+4. **Verification outside the backend (critique round 1).** Nothing in popoto
+   sets `is_email_verified`; apps set it from their own confirmation-link
+   flow. If only the backend's code branch dropped a pre-verification
+   password, a stranger's password would survive a link confirmation, and
+   the new "verified → password allowed" rule would then accept it. So the
+   verify-and-drop step must be one method apps call from every
+   verification route.
 
 ## What will be built
 
@@ -61,13 +74,12 @@ sibling `tests/test_django_signin.py`), `CHANGELOG.md` under `[Unreleased]`.
 3. Inactive → `None` (unchanged).
 4. Credentials checked in order, short-circuiting, not via an eager list:
    - **login code** given: `verify_login_code(code)`. On success, if the
-     email was not yet verified: set `is_email_verified = True` and clear the
-     stored password hash (`_password = ""`), because any password set before
-     the mailbox was proven may be a stranger's. A password set *after*
-     verification is kept on later code sign-ins.
+     email was not yet verified, call `user.mark_email_verified()` (below):
+     any password set before the mailbox was proven may be a stranger's. A
+     password set *after* verification is kept on later code sign-ins.
    - otherwise **password** given: accepted only when the user's email is
      verified **and** `check_password` passes. Unverified → `None`.
-   - Both given: the code path decides; the password is not consulted.
+   - Both given: the code path decides; `check_password` is never called.
 5. On success: `last_login = now`, one `save()` (carrying the verification
    and password change with it), return the user.
 6. A model that does not declare `is_email_verified` is treated as
@@ -80,10 +92,24 @@ sibling `tests/test_django_signin.py`), `CHANGELOG.md` under `[Unreleased]`.
 
 Docstrings in the module and class updated to say: password sign-in needs a
 verified email; the first code sign-in verifies it and drops an earlier
-password; the email should be declared `UniqueKeyField` on the app's model.
+password; an app's own confirmation-link flow must call
+`mark_email_verified()` rather than set the flag; and the backend queries
+`popoto.utils.django.user.User` only, so an app that copies or patches the
+backend to its own model should declare `email = UniqueKeyField()` there.
 
 ### `user.py`
 
+- New `mark_email_verified()`: sets `is_email_verified = True` and clears
+  `_password` (`""`) **only when the email was not already verified**
+  (calling it on a verified user is a no-op, so a password set after
+  verification is never dropped), then `save()`s. The one place the
+  verify-and-drop rule lives; `authenticate()` calls it, apps call it from
+  their link-confirmation flow. Its docstring says setting
+  `is_email_verified = True` directly skips the drop and reopens the
+  takeover. (Because it saves, the backend's code branch calls it and then
+  sets `last_login` and saves again; two writes on a first sign-in only.)
+  The builder handles a model without `_password` declared (skip the clear)
+  consistently with rule 6.
 - `check_password` returns False when no password hash is stored (empty),
   without calling passlib.
 - Model and docstrings: document that an app model used with the backend
@@ -94,11 +120,23 @@ password; the email should be declared `UniqueKeyField` on the app's model.
 
 ### `CHANGELOG.md` (`[Unreleased]`, Security)
 
-What changed, that it is breaking for apps that let unverified users sign
-in by password, and the mitigation for anyone on 1.11.0 or earlier until a
-release: refuse password sign-in for unverified emails in the app, clear the
-password on the first verified sign-in, and make email unique in the app's
-user model.
+- What changed, and who is exposed: only apps that copy the backend or patch
+  `auth_backend.User` to a model with an email field (the shipped backend
+  queries the base `User`, which has none).
+- **Breaking, broadly:** nothing in popoto ever set `is_email_verified`, so
+  nearly every existing user record is unverified, and **every such user
+  loses password sign-in on upgrade**. The way back: the user signs in once
+  by login code (which verifies and keeps any password they set afterwards),
+  or the app calls `mark_email_verified()` for addresses it has already
+  proven through its own flow. Setting the flag directly, or bulk-marking
+  addresses the app has not proven, would let a pre-verification stranger's
+  password through; the entry says so. Users must set a new password after
+  verification, since the old one is dropped.
+- Apps' confirmation-link flows must call `mark_email_verified()`.
+- Mitigation for 1.11.0 or earlier until a release: in the copied or patched
+  backend, refuse password sign-in for unverified emails, drop the password
+  when the email is first verified by any route, refuse an email with more
+  than one record, and declare email `UniqueKeyField` on the model.
 
 ## Out of scope (named in the delivery)
 
@@ -129,19 +167,26 @@ email variant for the uniqueness test.
 4. **Unverified, correct password, no code** → `None`; nothing saved
    (`last_login` still null).
 5. **Duplicate email:** two records (plain `Field` email) with the same
-   address → code and password sign-in both `None` for either owner's
-   credentials; neither record's `last_login` changes.
+   address, each issued a code → code and password sign-in both `None` for
+   either owner's credentials; neither record's `last_login` changes; both
+   `$LoginCode` keys still exist (the lookup refused before
+   `verify_login_code` ran).
 6. **Unique email model:** with `email = UniqueKeyField()` the second save on
    the same address is rejected and the single owner signs in.
 7. **No email / empty email / unknown email** → `None`.
-8. **Both credentials:** valid code + wrong password → signs in by code;
-   wrong code + correct verified password → `None` (code path decides, no
-   silent fall-through); the code is not consumed when only a password is
-   given.
+8. **Both credentials:** with a spy on `check_password`: valid code + wrong
+   password → signs in by code and `check_password` is never called; wrong
+   code + correct verified password → `None` (code path decides, no silent
+   fall-through) and `check_password` is never called.
 9. **Inactive** verified user with correct password → `None`.
 10. **Model without `is_email_verified`:** password sign-in refused; code
     sign-in works and raises nothing.
 11. **`check_password` on empty hash** → False, no exception.
+13. **`mark_email_verified()` directly** (the link-confirmation route):
+    unverified user with a stranger's password → after the call, reloaded
+    from Redis, `is_email_verified` is True and `_password` is empty, and
+    that password no longer signs in; calling it again on a verified user
+    with a password set after verification keeps that password.
 12. Existing login-code tests stay green (updated only where they assumed a
     password branch).
 
