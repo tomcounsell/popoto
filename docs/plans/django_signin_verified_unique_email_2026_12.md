@@ -63,9 +63,15 @@ release is in the CHANGELOG entry (below).
    `get_user()` checks only `is_active`. A stranger who was logged in right
    after signup (apps often call `login()` without `authenticate()`), or who
    signed in by password on 1.11.0, keeps that session after the owner
-   verifies. Dropping the password does not end it. The same missing method
-   is what crashes `login(request, user)` on Django 6.1.4, so the earlier
-   out-of-scope item is taken in here.
+   verifies. Dropping the password does not end it.
+
+6. **Django's own `login()` path (critique round 3).** Django >= 4.1's
+   `get_user` calls `get_session_auth_fallback_hash()` whenever a stored hash
+   fails to match, so adding only `get_session_auth_hash()` turns a stale
+   session into an `AttributeError` (a 500) instead of a flush. Separately,
+   `login()` calls `user._meta.pk.value_to_string(user)`, and popoto's
+   `ModelOptions` has no `pk` (only `Model.pk`, `models/base.py:810`), so the
+   missing session hash is at most part of why `login()` crashes.
 
 ## What will be built
 
@@ -127,8 +133,13 @@ backend to its own model should declare `email = UniqueKeyField()` there.
   (`"popoto.utils.django.user.User.get_session_auth_hash"`). Django is
   imported inside the method so `user.py` still imports without Django.
   Effect: `mark_email_verified()` changes both inputs on a first
-  verification, so Django rejects every session started before it; a
-  password change ends other sessions too. Docstring says so, and that a
+  verification, so a session started before it no longer matches; a
+  password change ends other sessions too.
+- New `get_session_auth_fallback_hash()`, as `AbstractBaseUser` does it: a
+  generator yielding `salted_hmac(key_salt, <same value>, secret=s,
+  algorithm="sha256").hexdigest()` for each `s` in
+  `settings.SECRET_KEY_FALLBACKS`. Both methods share one private helper for
+  the hashed value, so they cannot drift. Docstring says so, and that a
   model without these fields declared hashes the empty values (no session
   invalidation), consistent with rule 6.
 - `mark_email_verified()`'s docstring also says: call it before asking the
@@ -165,10 +176,14 @@ backend to its own model should declare `email = UniqueKeyField()` there.
   then clicks the confirmation link loses that password, because the link
   proves the mailbox, not who chose the password. Apps should ask for the
   password on the confirmation page, after calling `mark_email_verified()`.
-- **Sessions:** `User` now has `get_session_auth_hash()`, so Django ends a
-  session when the password or verification changes. On upgrade, every
-  existing session is invalid once (Django stored no hash for them) and users
-  sign in again.
+- **Sessions:** `User` now has `get_session_auth_hash()` and
+  `get_session_auth_fallback_hash()`, so a session whose stored hash no
+  longer matches (password or verification changed) is flushed rather than
+  kept. On upgrade, every existing session is invalid once and users sign in
+  again. **Whether Django's own `login()` works with the popoto `User` is
+  stated from the build's real round trip** (below): if it still fails on
+  `_meta.pk`, the entry says so plainly and that the session protection
+  covers only sessions the app writes itself with the same hash.
 - Apps' confirmation-link flows must call `mark_email_verified()`.
 - Mitigation for 1.11.0 or earlier until a release: in the copied or patched
   backend, refuse password sign-in for unverified emails, drop the password
@@ -185,6 +200,9 @@ backend to its own model should declare `email = UniqueKeyField()` there.
   user-enumeration timing lows from the same review.
 - Password hashing cost (task 93ff3e3a1823 owns it; it also edits
   `check_password`, so whichever lands second rebases a one-line overlap).
+- Adding `pk` to popoto's `ModelOptions` so Django's `login()` works (core
+  model metadata, its own change), if the round trip shows it is still
+  needed; the delivery names it.
 - Releasing to PyPI (the release skill, Tom's call).
 
 ## Tests (Redis DB 15 via the plugin; Django stubbed as the existing fixture does; passlib stubbed with a fake `passlib.hash.pbkdf2_sha256` via `monkeypatch.setitem(sys.modules, ...)` since passlib is not a dependency here)
@@ -224,21 +242,38 @@ email variant for the uniqueness test.
     from Redis, `is_email_verified` is True and `_password` is empty, and
     that password no longer signs in; calling it again on a verified user
     with a password set after verification keeps that password.
-13. **Session hash:** with `django.utils.crypto.salted_hmac` stubbed (an
-    `hmac`/sha256 fake via `monkeypatch.setitem`) when Django is absent: the
-    hash taken before `mark_email_verified()` differs from the one after;
-    a password change changes it; two reads with no change are equal; two
-    users with the same state but different passwords differ.
-14. Existing login-code tests stay green (updated only where they assumed a
+13. **Session hash, real Django.** The builder installs Django (and passlib)
+    into the dev venv for this run; the tests `pytest.importorskip("django")`
+    so the suite still runs where it is absent, and the existing stub stays
+    for the login-code tests. Under `settings.configure(SECRET_KEY=...,
+    SECRET_KEY_FALLBACKS=[...])` with the real `salted_hmac`: the hash before
+    `mark_email_verified()` differs from after; a password change changes
+    it; no change keeps it equal; `get_session_auth_fallback_hash()` yields
+    one value per fallback key. Through `django.contrib.auth.get_user` on a
+    hand-built session (`SESSION_KEY`, `BACKEND_SESSION_KEY`,
+    `HASH_SESSION_KEY`, the popoto backend): a session from before
+    verification is flushed and returns `AnonymousUser` with no exception;
+    one from after is kept; one signed with a fallback key is accepted and
+    its stored hash rotated to the current key.
+14. **Round trip:** one real `authenticate -> login -> get_user` with a
+    session middleware request. If `login()` fails on `_meta.pk`, the test
+    asserts that failure is the known one (`xfail(strict=True)` with the
+    reason), so the gap is recorded and flips when fixed; the CHANGELOG and
+    delivery state it.
+15. Existing login-code tests stay green (updated only where they assumed a
     password branch).
 
 Suites: the two Django test files, then the full `pytest`, `ruff check src/`,
-`black --check src/ tests/`, `scripts/mypy_ratchet.py` (environment stated). Not verified in this
-environment: a real Django `login()`/`get_user()` round trip (Django is not
-installed); the delivery names it.
+`black --check src/ tests/`, `scripts/mypy_ratchet.py` (environment stated, including the
+Django and passlib versions installed for the run). CI does not install
+Django, so tests 13-14 skip there; the delivery says so.
 
 ## Landing
 
-As the earlier login-code fix (84366f99) did: one commit on the task branch,
-merged by the kernel on green CI. No plan-file governance is added (this is
-a bug fix with tests; no new check, gate or hook).
+This touches `src/`, so it does not go to main by direct push
+(`CLAUDE.md`, `guard-main-push.yml`; the project lands fixes by pull
+request). The earlier login-code commit 84366f99 reached main with no pull
+request and is not a precedent. This lands on the task branch, pushed as a
+`fix/django-signin-verified-email` branch, and reaches main only through the
+project's pull-request merge on green CI. No governance is added (a bug fix
+with tests; no new check, gate or hook).
