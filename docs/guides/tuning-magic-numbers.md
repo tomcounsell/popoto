@@ -209,6 +209,7 @@ grade bar was set by measurement: on Valor's 100-turn live-recall test, grade
 | `RELEVANCE_LIMIT` | 3 | not swept | Not swept: most records shown |
 | `RELEVANCE_CANDIDATE_CHARS` | 1200 | not swept | Not swept: characters of each candidate the judge reads |
 | `RELEVANCE_CONTEXT_CHARS` | 2000 | not swept | Not swept: characters of recent conversation the judge reads |
+| `RELEVANCE_MAX_SENTENCES` | 12 | not swept | Not swept: sentences `sentence_arm` searches, one embedding call each (experiment branch) |
 
 ### TrajectoryMemory
 

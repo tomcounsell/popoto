@@ -48,6 +48,8 @@ __all__ = [
     "LLMRelevanceJudge",
     "RelevanceJudgeError",
     "find_relevant",
+    "sentence_arm",
+    "split_sentences",
 ]
 
 
@@ -307,3 +309,71 @@ def find_relevant(
     kept = [(g, i) for i, g in enumerate(grades) if g >= bar]
     kept.sort(key=lambda gi: (-gi[0], gi[1]))
     return [(records[i], g) for g, i in kept[: int(Defaults.RELEVANCE_LIMIT)]]
+
+
+#: A sentence ends at ``.``, ``?`` or ``!`` (and any closing quote or bracket)
+#: before whitespace and a capital, digit, quote or non-Latin character -- not
+#: before a lowercase word, so "e.g. this" and "approx. two" stay whole, and a
+#: dot inside a token ("v1.11.0", a URL) never ends one.
+_SENTENCE_END = re.compile(r"""[.?!]['")\]]*(?=\s+[^a-z\s])""")
+#: A list bullet: ``-``, ``*``, ``•`` or ``1.``/``1)`` at the start of a line.
+_BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
+
+
+def split_sentences(text: str) -> list[str]:
+    """``text`` as its sentences, in order: split at line breaks and at
+    sentence ends, list bullets stripped, empty pieces dropped. A ``-``
+    inside a line ("2-3", "follow-up") is not a bullet."""
+    out: list[str] = []
+    for line in str(text or "").splitlines():
+        line = _BULLET.sub("", line).strip()
+        start = 0
+        for end in _SENTENCE_END.finditer(line):
+            out.append(line[start : end.end()].strip())
+            start = end.end()
+        out.append(line[start:].strip())
+    return [piece for piece in out if piece]
+
+
+def sentence_arm(
+    model_class: Any,
+    text: str,
+    *,
+    allowed: Optional[Any] = None,
+    scope: Any = None,
+    filters: Optional[dict[str, Any]] = None,
+    weights: Optional[dict[str, float]] = None,
+    depth: Optional[int] = None,
+) -> list[str]:
+    """``[PG-only]`` Record keys for ``text`` searched one sentence at a time,
+    for ``find_relevant(extra_arms={"reply": ...})``.
+
+    One embedding of a long text that covers several things matches none of
+    them well; each sentence searched on its own does. Each of the first
+    ``Defaults.RELEVANCE_MAX_SENTENCES`` sentences (:func:`split_sentences`)
+    is one :meth:`Query.recall` of ``depth`` (default
+    ``Defaults.RELEVANCE_POOL``) records -- one embedding call each. A record
+    keeps its best rank over all sentences; ties go to the earlier sentence,
+    then to that sentence's order.
+
+    ``weights`` go to every ``recall``; the default ``{"decay": 0}`` leaves
+    out the decay arm, which ranks the same records first for every sentence
+    and would fill the arm with them.
+    """
+    sentences = split_sentences(text)[: int(Defaults.RELEVANCE_MAX_SENTENCES)]
+    limit = int(depth if depth is not None else Defaults.RELEVANCE_POOL)
+    best: dict[str, tuple[int, int]] = {}
+    for s_index, sentence in enumerate(sentences):
+        hits = model_class.query.recall(
+            sentence,
+            allowed=allowed,
+            scope=scope,
+            filters=filters,
+            weights={"decay": 0.0} if weights is None else weights,
+            limit=limit,
+        )
+        for rank, (record, _score) in enumerate(hits):
+            key = record.db_key.redis_key
+            if key not in best or (rank, s_index) < best[key]:
+                best[key] = (rank, s_index)
+    return sorted(best, key=lambda k: best[k])

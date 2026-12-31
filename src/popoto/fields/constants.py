@@ -812,6 +812,9 @@ class Defaults:
     # entry is cut, not dropped), and of the recent conversation it is given.
     RELEVANCE_CANDIDATE_CHARS = 1200
     RELEVANCE_CONTEXT_CHARS = 2000
+    # sentence_arm(): the most sentences of a text searched on their own (the
+    # first ones), one recall() -- one embedding call -- each.
+    RELEVANCE_MAX_SENTENCES = 12
     # Piggybacked embedding backfill (#758 D7): after a save whose own
     # embedding call succeeded, embed at most this many rows of the same scope
     # whose vector is NULL or was made by another model...

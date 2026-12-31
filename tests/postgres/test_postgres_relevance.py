@@ -16,6 +16,7 @@ from popoto.recipes.relevance import (  # noqa: E402
     LLMRelevanceJudge,
     RelevanceJudgeError,
     find_relevant,
+    sentence_arm,
 )
 
 DIM = 8
@@ -264,3 +265,96 @@ def test_an_unreadable_judge_reply_propagates(pg):
 def test_redis_bound_models_are_refused():
     with pytest.raises(BackendCapabilityError):
         find_relevant(RedisNote, "x", judge=LLMRelevanceJudge(ScriptedJudge({})))
+
+
+class RecallSpy:
+    """Wraps ``Query.recall`` to count calls and keep their arguments."""
+
+    def __init__(self, monkeypatch):
+        from popoto.models.query import Query
+
+        self.calls = []
+        real = Query.recall
+
+        def spy(query, text, **kwargs):
+            self.calls.append((text, kwargs))
+            return real(query, text, **kwargs)
+
+        monkeypatch.setattr(Query, "recall", spy)
+
+
+def test_sentence_arm_finds_through_any_sentence(pg):
+    _corpus()
+    keys = sentence_arm(Note, "Lunch plans first. What is the staging password?")
+    assert _key("n3") in keys and _key("n1") in keys
+    only_first = sentence_arm(Note, "Lunch plans first.", weights={"vector": 0})
+    assert _key("n1") not in only_first
+
+
+def test_sentence_arm_keeps_each_record_at_its_best_rank(pg):
+    _corpus()
+    first = [r.db_key.redis_key for r, _ in Note.query.recall("pizza", limit=30)]
+    second = [r.db_key.redis_key for r, _ in Note.query.recall("vault", limit=30)]
+    assert first[0] == _key("n3") and second[0] == _key("n1")
+    keys = sentence_arm(Note, "Pizza. Vault.", weights={"vector": 0})
+    # Both are best at rank 0; the tie goes to the earlier sentence.
+    assert keys[:2] == [_key("n3"), _key("n1")]
+    keys = sentence_arm(Note, "Vault. Pizza.", weights={"vector": 0})
+    assert keys[:2] == [_key("n1"), _key("n3")]
+
+
+def test_sentence_arm_honours_allowed_and_scope(pg):
+    _corpus()
+    _note("x1", "staging password for team b", team="b")
+    keys = sentence_arm(
+        Note, "Staging password? Lunch.", allowed=[_key("n2"), _key("x1", "b")]
+    )
+    assert set(keys) <= {_key("n2"), _key("x1", "b")}
+    assert _key("n2") in keys
+    keys = sentence_arm(Note, "Staging password? Lunch.", scope="b")
+    assert keys == [_key("x1", "b")]
+
+
+def test_sentence_arm_on_empty_text_makes_no_search(pg, monkeypatch):
+    spy = RecallSpy(monkeypatch)
+    assert sentence_arm(Note, "  \n ") == []
+    assert spy.calls == []
+
+
+def test_sentence_arm_searches_at_most_the_pinned_number(pg, monkeypatch):
+    _corpus()
+    spy = RecallSpy(monkeypatch)
+    text = " ".join(f"Sentence {i} about staging." for i in range(15))
+    sentence_arm(Note, text)
+    assert Defaults.RELEVANCE_MAX_SENTENCES == 12
+    assert [t for t, _ in spy.calls] == [
+        f"Sentence {i} about staging." for i in range(12)
+    ]
+    assert all(kw["limit"] == Defaults.RELEVANCE_POOL for _t, kw in spy.calls)
+
+
+def test_sentence_arm_leaves_out_the_decay_arm_unless_told(pg, monkeypatch):
+    _corpus()
+    spy = RecallSpy(monkeypatch)
+    sentence_arm(Note, "Staging.")
+    sentence_arm(Note, "Staging.", weights={"bm25": 2.0}, depth=5)
+    (_t, default), (_t2, given) = spy.calls
+    assert default["weights"] == {"decay": 0.0}
+    assert given["weights"] == {"bm25": 2.0} and given["limit"] == 5
+
+
+def test_a_reply_arm_brings_in_what_the_message_alone_misses(pg):
+    """The story-19 shape: a short message names nothing; the drafted reply's
+    second sentence finds the record that matters."""
+    _note("k1", "the secret lives in the vault", speaker="Ana", day=6)
+    for i in range(40):
+        _note(f"f{i:02d}", f"ok sounds good for the call {i}", day=7)
+    stub = ScriptedJudge({"secret": 3})
+    assert find_relevant(Note, "ok", judge=LLMRelevanceJudge(stub)) == []
+    assert not any("secret" in c for c in stub.candidates())
+    stub2 = ScriptedJudge({"secret": 3})
+    arm = sentence_arm(Note, "Sure, booking it. I still need the credential.")
+    hits = find_relevant(
+        Note, "ok", judge=LLMRelevanceJudge(stub2), extra_arms={"reply": arm}
+    )
+    assert [r.note_id for r, _ in hits] == ["k1"]
