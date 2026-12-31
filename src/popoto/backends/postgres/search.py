@@ -1901,8 +1901,9 @@ class SearchMixin:
         allowed: Optional[Any] = None,
     ) -> list[str]:
         """Record keys for several queries at once, each record at its best
-        rank: :meth:`recall`'s BM25 and vector arms, fused by RRF, ``limit``
-        deep **per text**, then merged by rank (ties to the earlier text,
+        rank: :meth:`recall`'s BM25 and vector arms (each
+        ``max(limit, Defaults.PG_RECALL_ARM_DEPTH)`` deep), fused by RRF and
+        cut at ``limit`` **per text**, then merged by rank (ties to the earlier text,
         then key bytewise). One embedding call for all ``texts`` and one
         statement: the candidate domain (scope, filters, validity and
         ``allowed``, sent once) is materialized and every text ranks within
@@ -1938,7 +1939,9 @@ class SearchMixin:
             if not allowed_keys:
                 return []
             cond, cond_params = _and_allowed(cond, cond_params, allowed_keys)
-        depth = int(limit)
+        # Each arm ranks as deep as recall()'s do; each sentence's fused
+        # ranking is then cut at ``limit``, as recall() cuts its own.
+        depth = max(int(limit), int(Defaults.PG_RECALL_ARM_DEPTH))
         ctes = [
             f'"dom" AS MATERIALIZED (SELECT "_pk" FROM {ts.qualified} WHERE {cond})'
         ]
@@ -2017,7 +2020,7 @@ class SearchMixin:
             + ' SELECT "_pk", min("rank" * 100000 + "i") AS "best" FROM "per" '
             'WHERE "rank" <= %s GROUP BY "_pk" ORDER BY "best", "_pk" COLLATE "C"'
         )
-        params.append(depth)
+        params.append(int(limit))
         rows_out, _ = self._run(sql, params)
         return [str(r[0]) for r in rows_out]
 
@@ -2035,7 +2038,9 @@ class SearchMixin:
         try:
             vectors = _blocking(provider.embed, list(texts), input_type="query")
         except Exception as exc:
-            logger.warning("recall_each: embedding failed (%s); vector arm off", exc)
+            logger.warning("recall: query embedding failed (%s); vector arm off", exc)
+            return [None] * len(texts)
+        if not vectors:
             return [None] * len(texts)
         return [list(v) if v else None for v in vectors]
 
@@ -2129,19 +2134,7 @@ class SearchMixin:
     def _embed_query(emb: EmbeddingLayout, text: str) -> Optional[list[float]]:
         if not text or not text.strip():
             return None
-        provider = emb.field_ref.provider if emb.field_ref is not None else None
-        if provider is None:
-            return None
-        from . import _blocking
-
-        try:
-            vectors = _blocking(provider.embed, [text], input_type="query")
-        except Exception as exc:
-            logger.warning("recall: query embedding failed (%s); vector arm off", exc)
-            return None
-        if not vectors or not vectors[0]:
-            return None
-        return list(vectors[0])
+        return SearchMixin._embed_queries(emb, [text])[0]
 
     @staticmethod
     def _scope_values(

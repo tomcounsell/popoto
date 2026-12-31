@@ -281,3 +281,15 @@ mostly BM25 per sentence and the domain over about 10,000 keys.
 sentences before: one for the message and one for the whole draft.
 
 **Spend:** $0.61 for the re-run and labels, by the key's usage (an upper bound: the key is shared).
+
+**Review fix (same day).** As landed first, `recall_each` ranked each
+sentence's arms only `limit` (30) deep, where `recall` ranks each arm
+`max(limit, PG_RECALL_ARM_DEPTH)` (50) deep before cutting at `limit`. So
+it was not loop-equivalent on a corpus past 30 matches per arm, and the
+equivalence test's 5-note corpus could not show it. Now each arm ranks 50
+deep and each sentence is cut at 30 after fusion. The test uses 125 notes
+and fails on the old code. The 100 turns were not re-run: the fixed arm
+ranks as the per-sentence loop did, and that loop was measured in the
+experiment (68 relevant against 57). The 30-deep version measured 69
+against 56. Latency was not re-measured after the fix: each arm is now 50
+deep rather than 30, so expect slightly more than the 1.9 s p50.

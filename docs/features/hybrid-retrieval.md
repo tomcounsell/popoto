@@ -435,7 +435,11 @@ had:
 | `find_relevant` on the message | 54 | 85 | 56 (66%) |
 | + `sentence_arm` on the draft | 62 | 107 | 69 (64%) |
 
-- **What it buys:** 13 more relevant results at about the same precision.
+- **What it buys:** 11 to 13 more relevant results at about the same
+  precision. Measured twice: the table's run ranked each sentence's arms 30
+  deep, and an earlier run with one `recall()` per sentence (which ranks
+  exactly as `sentence_arm` now does, each arm 50 deep) gave 68 relevant
+  against 57.
 - **What it costs:** one more embedding call, a median of 3 sentences.
   - The search takes 1.9 s p50 and 5.7 s p95 locally.
   - End to end, a message takes 7.3 s p50 and 12.7 s p95, against 4.9 s

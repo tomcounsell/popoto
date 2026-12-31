@@ -341,6 +341,11 @@ def test_sentence_arm_ranks_each_sentence_as_recall_does(pg):
     """One statement gives the order one recall per sentence gives."""
     _corpus()
     _note("n5", "the deploy password rotates on friday", speaker="Ana", day=10)
+    words = ["staging", "password", "pizza", "friday", "vault", "deploy", "lunch"]
+    for i in range(120):  # more than PG_RECALL_ARM_DEPTH: every arm truncates
+        picked = " ".join(words[(i * j) % len(words)] for j in (1, 2, 3))
+        _note(f"c{i:03d}", f"{picked} note {i}", day=1 + i % 28)
+    assert Defaults.PG_RECALL_ARM_DEPTH < 120
     text = "Pizza on friday? The staging deploy. Where is the password kept!"
     assert sentence_arm(Note, text) == _loop_arm(text)
     only_words = sentence_arm(Note, text, weights={"vector": 0})

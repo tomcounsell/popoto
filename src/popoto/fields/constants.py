@@ -813,7 +813,7 @@ class Defaults:
     RELEVANCE_CANDIDATE_CHARS = 1200
     RELEVANCE_CONTEXT_CHARS = 2000
     # sentence_arm(): the most sentences of a text searched on their own (the
-    # first ones), one recall() -- one embedding call -- each.
+    # first ones), all embedded in one call and ranked in one statement.
     RELEVANCE_MAX_SENTENCES = 12
     # Piggybacked embedding backfill (#758 D7): after a save whose own
     # embedding call succeeded, embed at most this many rows of the same scope
