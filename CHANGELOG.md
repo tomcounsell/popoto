@@ -19,6 +19,78 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   draft, so recall runs twice per reply. The backend method is
   `PostgresBackend.recall_each`.
 
+### Security
+
+- Django helper sign-in (`popoto.utils.django`): an account could be taken
+  over by registering first. A stranger could register someone else's email
+  address with a password; once the owner signed in by login code, the
+  stranger's password still opened the account, because the backend accepted
+  a password whether or not the email was verified. And email did not
+  identify one account: with two records on one address the backend signed
+  in whichever came first. Now `PopotoAuthBackend.authenticate()`:
+  - signs in only when exactly one record has the email (none, or several,
+    signs no one in);
+  - accepts a password only once the email is verified;
+  - on a login-code sign-in, lets the code decide alone (the password is not
+    checked) and verifies the email through the new
+    `User.mark_email_verified()`, which drops any password set before the
+    address was proven.
+
+  `User` also gains `get_session_auth_hash()` and
+  `get_session_auth_fallback_hash()`, over the password hash and the
+  verified flag, so wherever Django's `get_user` runs on the session (it
+  parses the id with the app's `AUTH_USER_MODEL` pk, so that pk must accept
+  popoto's string ids) a session whose password or verification changed is
+  flushed.
+
+  **Who was exposed:** the shipped backend queries the base `User`, which has
+  no `email` field, so only apps that copy the backend or patch
+  `auth_backend.User` onto a model with one were reachable. Such an app
+  should declare `email = UniqueKeyField()` on that model, so two records
+  cannot share an address.
+
+  **Breaking:**
+  - Nothing in popoto ever set `is_email_verified`. Unless the app set it in
+    its own confirmation flow, existing users are unverified and **lose
+    password sign-in on upgrade**. The way back is to sign in once by login
+    code, or for the app to call `mark_email_verified()` for addresses it
+    has already proven. Either way the user's existing password is dropped
+    (it was set before verification), and they set a new one afterwards; no
+    upgrade path keeps an unverified user's password. Never set the flag
+    directly or bulk-mark addresses the app has not proven: that lets a
+    stranger's pre-verification password through.
+  - Normal signup changes: a user who registers with email and password and
+    then clicks the confirmation link loses that password, because the link
+    proves the mailbox, not who chose the password. Confirmation views must
+    call `mark_email_verified()` (not set the flag) and should ask for the
+    password on the confirmation page, after that call.
+  - A password-reset link also proves the mailbox: call
+    `mark_email_verified()` before setting the new password. Otherwise an
+    unverified user who resets is still refused password sign-in, and their
+    next code sign-in drops the password they just chose.
+  - Sessions: Django's `get_user` now finds `get_session_auth_hash()` and
+    flushes any session without a matching stored hash. Code that writes the
+    session itself must now also set
+    `request.session[HASH_SESSION_KEY] = user.get_session_auth_hash()`, or
+    every request signs the user out. Existing sessions end once; users sign
+    in again.
+  - Django's own `login()` still cannot store the popoto `User`: it reads
+    `user._meta.pk`, which popoto's model metadata does not have. Until it
+    does, the session-hash protection covers only sessions an app writes
+    itself with `get_session_auth_hash()`.
+  - An address that already has two records signs no one in, so on a model
+    without `UniqueKeyField` email, a second record on someone's address
+    locks them out until it is removed.
+
+  **Mitigation on 1.11.0 or earlier:** in the copied or patched backend,
+  refuse password sign-in for unverified emails, drop the password when the
+  email is first verified by any route and end that account's other
+  sessions, refuse an email with more than one record, and declare email
+  `UniqueKeyField` on the model. An account already taken over stays so
+  after upgrading where the app had set `is_email_verified` directly: the
+  stranger's password is still stored. Where the app can tell that an
+  account's password predates its verification, require a password reset.
+
 ## [1.11.0] - 2026-12-31
 
 ### Added

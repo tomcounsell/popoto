@@ -26,6 +26,12 @@ Trade-offs:
     - Supports dual authentication: traditional passwords AND one-time login codes
     - No Django ORM integration means no built-in admin, permissions, or groups
     - Users are queried by email (not username) to support modern auth patterns
+    - Password sign-in needs a verified email. Apps verify an address only
+      through ``User.mark_email_verified()`` (it also drops any password set
+      before the address was proven); the first login-code sign-in calls it.
+    - The backend queries ``popoto.utils.django.user.User``. An app that copies
+      or patches it onto its own model should declare ``email =
+      UniqueKeyField()`` there, so two records cannot share an address.
 """
 
 from datetime import datetime
@@ -40,7 +46,8 @@ class PopotoAuthBackend(BaseBackend):
     This backend enables Django applications to authenticate users stored in Redis rather
     than a traditional SQL database. It supports two authentication methods:
 
-    1. Password authentication: Standard secure password verification using PBKDF2-SHA256
+    1. Password authentication: PBKDF2-SHA256 password verification, for users
+       whose email is verified
     2. Login code authentication: one-time codes from User.issue_login_code()
        (random, expiring, attempt-limited) for passwordless login
 
@@ -73,7 +80,14 @@ class PopotoAuthBackend(BaseBackend):
         - Traditional password-based login for web applications
         - Passwordless login via one-time codes (User.issue_login_code())
 
-        Only one credential type needs to match for authentication to succeed.
+        Rules:
+            - The email must match exactly one record; none, or several, signs
+              no one in.
+            - A login code, when given, decides alone (the password is not
+              checked). Its first success verifies the email through
+              ``user.mark_email_verified()``, which drops any password set
+              before verification.
+            - A password is accepted only once the email is verified.
 
         Args:
             request: Django HttpRequest object (required by Django's auth contract,
@@ -93,22 +107,30 @@ class PopotoAuthBackend(BaseBackend):
             A password sign-in against an older, weaker hash saves the
             password rehashed at the current cost (User.check_password).
         """
-        users = User.query.filter(email=email)
-        if len(users) == 0:
+        if not email:
+            return None
+        users = list(User.query.filter(email=email))
+        # Exactly one record or no one: with two records on one address,
+        # signing in either could put its owner in the other's account.
+        if len(users) != 1:
             return None
         user = users[0]
         if not user.is_active:
             return None
-        if any(
-            [
-                login_code and user.verify_login_code(login_code),
-                password and user.check_password(password),
-            ]
-        ):
-            user.last_login = datetime.now()
-            user.save()
-            return user
-        return None
+        if login_code:
+            if not user.verify_login_code(login_code):
+                return None
+            # The code proves the mailbox; a password set before that may be
+            # a stranger's, and mark_email_verified() drops it.
+            user.mark_email_verified()
+        elif password:
+            if not user.has_verified_email or not user.check_password(password):
+                return None
+        else:
+            return None
+        user.last_login = datetime.now()
+        user.save()
+        return user
 
     def get_user(self, user_id):
         """

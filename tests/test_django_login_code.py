@@ -5,9 +5,9 @@ attempts, single use, and with no hardcoded bypass. These tests also cover the
 auth backend's login-code path, with Django stubbed when it is not installed.
 """
 
+import importlib
 import sys
 import time
-import types
 from datetime import datetime
 from unittest import mock
 
@@ -18,6 +18,7 @@ from popoto.fields.field import Field
 from popoto.fields.shortcuts import AutoKeyField, BooleanField, KeyField
 from popoto.redis_db import get_REDIS_DB, run_lua
 from popoto.utils.django import user as user_module
+from tests.django_support import install_django
 from popoto.utils.django.user import (
     LOGIN_CODE_LENGTH,
     LOGIN_CODE_MAX_ATTEMPTS,
@@ -208,22 +209,12 @@ def test_consumed_elsewhere_fails(make_user):
 
 @pytest.fixture
 def backend(monkeypatch):
-    try:
-        import django.contrib.auth.backends  # noqa: F401
-    except ImportError:
-        mods = {}
-        for name in (
-            "django",
-            "django.contrib",
-            "django.contrib.auth",
-            "django.contrib.auth.backends",
-        ):
-            mods[name] = types.ModuleType(name)
-        mods["django.contrib.auth.backends"].BaseBackend = type("BaseBackend", (), {})
-        for name, mod in mods.items():
-            monkeypatch.setitem(sys.modules, name, mod)
+    install_django(monkeypatch)
     monkeypatch.delitem(sys.modules, "popoto.utils.django.auth_backend", raising=False)
-    from popoto.utils.django import auth_backend
+    # import_module, not `from ... import`: the package attribute keeps the
+    # module an earlier test removed from sys.modules, and Django's
+    # load_backend reads sys.modules.
+    auth_backend = importlib.import_module("popoto.utils.django.auth_backend")
 
     monkeypatch.setattr(auth_backend, "User", LoginCodeUser)
     yield auth_backend.PopotoAuthBackend()
