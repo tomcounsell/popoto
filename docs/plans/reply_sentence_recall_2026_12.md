@@ -1,8 +1,11 @@
 # Experiment: search each sentence of the drafted reply (Dec 2026)
 
-Status: plan. An experiment for discussion with Tom; the branch is pushed, not
-merged. Tom, 2026-12-31: "try and see what's possible and we can discuss the
-tradeoffs and opportunities". A merge, if he wants one, is a follow-up task.
+Status: landing. It began as an experiment for discussion (Tom, 2026-12-31:
+"try and see what's possible and we can discuss the tradeoffs and
+opportunities"). After the report, Tom agreed to land the sentence arm with
+the per-sentence searches folded into one query, re-measured on the same 100
+turns. Story 19 is no longer this work's target; fact saving is a separate
+task. See "Landing" at the end.
 
 ## Problem
 
@@ -234,3 +237,47 @@ unions each sentence's own top 3.
 - **End to end:** 8.3 s p50 and 16.8 s p95 on drafted turns, against 5.2 s
   and 8.8 s.
 - **Eval spend:** $1.05 by the key's usage (an upper bound: the key is shared).
+
+## Landing (2026-12-31)
+
+**The fold.** `PostgresBackend.recall_each(spec, texts, ...)` ranks every
+sentence in one statement:
+- The candidate domain (scope, filters, validity and `allowed`) is a
+  `MATERIALIZED` CTE, so the allowed set is sent once, not about six times
+  per sentence.
+- Per sentence: a BM25 CTE, plus one `LATERAL` exact vector ranking over the
+  domain, with all the sentence vectors from **one** embedding call. They are
+  fused by RRF per sentence, and each record keeps its best (rank,
+  sentence).
+- `sentence_arm` calls it, and no longer runs one `recall` per sentence.
+- A test asserts the same order as the per-sentence loop. On the real data,
+  the story diagnostics at depth 400 came out identical to the loop's.
+
+**Same 100 turns.** The re-pull was cut at the first pull's time
+(2026-12-31 05:58 UTC). Document counts (9,536 and 17,910) and the median
+candidate set (10,294) match. Both arms were re-run and judged blind in one
+pass:
+
+| Arm | turns showing | shown | relevant |
+|---|---:|---:|---:|
+| A, incoming message | 54 | 85 | 56 (66%) |
+| B, + `sentence_arm` on the draft | 62 | 107 | 69 (64%) |
+
+That is +13 relevant results; the experiment run had 68 against 57, +11. The
+product judge varies run to run, so A moved too (57/93 then, 56/85 now).
+
+**Latency** (local Postgres and Ollama):
+
+| | sentence search p50 | sentence search p95 | end to end p50 | end to end p95 |
+|---|---:|---:|---:|---:|
+| Before the fold | 3.1 s | 9.9 s | 8.3 s | 16.8 s |
+| After the fold | 1.9 s | 5.7 s | 7.3 s | 12.7 s |
+| A, for comparison | | | 4.9 s | 8.0 s |
+
+Embedding is 0.06 s of the sentence search. The rest is the statement,
+mostly BM25 per sentence and the domain over about 10,000 keys.
+
+**Embedding calls per drafted turn:** 2, against 1 + the number of
+sentences before: one for the message and one for the whole draft.
+
+**Spend:** $0.61 for the re-run and labels, by the key's usage (an upper bound: the key is shared).

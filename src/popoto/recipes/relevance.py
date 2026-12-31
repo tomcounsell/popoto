@@ -349,31 +349,39 @@ def sentence_arm(
     for ``find_relevant(extra_arms={"reply": ...})``.
 
     One embedding of a long text that covers several things matches none of
-    them well; each sentence searched on its own does. Each of the first
+    them well; each sentence searched on its own does. The first
     ``Defaults.RELEVANCE_MAX_SENTENCES`` sentences (:func:`split_sentences`)
-    is one :meth:`Query.recall` of ``depth`` (default
-    ``Defaults.RELEVANCE_POOL``) records -- one embedding call each. A record
-    keeps its best rank over all sentences; ties go to the earlier sentence,
-    then to that sentence's order.
+    are each ranked as :meth:`Query.recall` ranks a query (BM25 and vector,
+    fused), ``depth`` deep (default ``Defaults.RELEVANCE_POOL``), in one
+    embedding call and one statement. A record keeps its best rank over all
+    sentences; ties go to the earlier sentence, then to key order.
 
-    ``weights`` go to every ``recall``; the default ``{"decay": 0}`` leaves
-    out the decay arm, which ranks the same records first for every sentence
-    and would fill the arm with them.
+    ``weights`` set the ``bm25`` and ``vector`` arms. There is no decay arm:
+    it would rank the same records first for every sentence. The vector arm
+    is exact over the candidates, so on a large model pass ``allowed`` or
+    ``scope``.
+
+    Raises:
+        BackendCapabilityError: on a Redis-bound model.
     """
+    from ..backends import BackendCapabilityError, get_backend
+    from ..models.query import QueryBuilder
+
     sentences = split_sentences(text)[: int(Defaults.RELEVANCE_MAX_SENTENCES)]
-    limit = int(depth if depth is not None else Defaults.RELEVANCE_POOL)
-    best: dict[str, tuple[int, int]] = {}
-    for s_index, sentence in enumerate(sentences):
-        hits = model_class.query.recall(
-            sentence,
-            allowed=allowed,
-            scope=scope,
-            filters=filters,
-            weights={"decay": 0.0} if weights is None else weights,
-            limit=limit,
+    backend = get_backend(model_class)
+    if not hasattr(backend, "recall_each"):
+        raise BackendCapabilityError(
+            f"{model_class.__name__}: sentence_arm() is Postgres-only"
         )
-        for rank, (record, _score) in enumerate(hits):
-            key = record.db_key.redis_key
-            if key not in best or (rank, s_index) < best[key]:
-                best[key] = (rank, s_index)
-    return sorted(best, key=lambda k: best[k])
+    if not sentences:
+        return []
+    return backend.recall_each(
+        model_class._meta.spec,
+        sentences,
+        scope=scope,
+        filters=filters,
+        weights=weights,
+        limit=int(depth if depth is not None else Defaults.RELEVANCE_POOL),
+        validity_field=QueryBuilder._validity_gate_field(model_class),
+        allowed=allowed,
+    )

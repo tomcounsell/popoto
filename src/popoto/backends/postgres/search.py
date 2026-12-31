@@ -1886,6 +1886,159 @@ class SearchMixin:
             out.append((decoded, float(row[width])))
         return out
 
+    def recall_each(
+        self,
+        spec: ModelSpec,
+        texts: Sequence[str],
+        *,
+        scope: Any = None,
+        filters: Optional[Mapping[str, Any]] = None,
+        weights: Optional[Mapping[str, float]] = None,
+        limit: int = 30,
+        k: int = 60,
+        validity_field: Optional[str] = None,
+        as_of: Optional[float] = None,
+        allowed: Optional[Any] = None,
+    ) -> list[str]:
+        """Record keys for several queries at once, each record at its best
+        rank: :meth:`recall`'s BM25 and vector arms, fused by RRF, ``limit``
+        deep **per text**, then merged by rank (ties to the earlier text,
+        then key bytewise). One embedding call for all ``texts`` and one
+        statement: the candidate domain (scope, filters, validity and
+        ``allowed``, sent once) is materialized and every text ranks within
+        it. The vector arm is exact over that domain -- pass ``allowed`` or
+        ``scope`` on a large model. No decay arm: it ranks the same records
+        first for every text."""
+        from ...fields._tokenizer import tokenize
+
+        texts = [t for t in texts if t and t.strip()]
+        if not texts or limit is None or limit <= 0:
+            return []
+        ts, layout = self._layout(spec)
+        weights = dict(weights or {})
+        scope_cols = layout.scope_columns
+        scope_values = (
+            self._scope_values(spec, scope_cols, scope) if scope is not None else None
+        )
+        where = self._recall_where(
+            ts, spec, scope_cols, scope_values, filters, None, "any"
+        )
+        scope_key = scope_text(scope_values) if scope_values is not None else None
+        cond, cond_params = _cond_text(ts, spec, where)
+        if validity_field:
+            from .validity import included_sql
+
+            gate = included_sql(
+                validity_field, time.time() if as_of is None else float(as_of), ""
+            )
+            if gate != "TRUE":
+                cond = gate if cond == "TRUE" else f"({cond}) AND {gate}"
+        if allowed is not None:
+            allowed_keys = _allowed_keys(allowed)
+            if not allowed_keys:
+                return []
+            cond, cond_params = _and_allowed(cond, cond_params, allowed_keys)
+        depth = int(limit)
+        ctes = [
+            f'"dom" AS MATERIALIZED (SELECT "_pk" FROM {ts.qualified} WHERE {cond})'
+        ]
+        params: list[Any] = list(cond_params)
+        arms: list[tuple[str, float]] = []  # (SELECT "i", "_pk", "rank", weight)
+        bm_weight = float(weights.get("bm25", 1.0))
+        if layout.bm25 and bm_weight > 0:
+            bm = next(iter(layout.bm25.values()))
+            k1, b = self._bm25_params(bm)
+            for i, text in enumerate(texts):
+                tokens = tokenize(text)
+                if not tokens:
+                    continue
+                bctes, bparams, sc = bm25_ctes(
+                    bm,
+                    stats_scope=scope_key,
+                    candidate_scope=scope_key,
+                    k1=k1,
+                    b=b,
+                    prefix=f"b{i}_",
+                    expired=expired_pks_sql(ts),
+                )
+                ctes += bctes
+                params += [tokens] + bparams
+                ctes.append(
+                    f'"r_b{i}" AS (SELECT s."_pk", row_number() OVER (ORDER BY '
+                    's."score" DESC, s."_pk" COLLATE "C") AS "rank" FROM '
+                    f'{sc} s WHERE s."_pk" IN (SELECT "_pk" FROM "dom") '
+                    'ORDER BY "rank" LIMIT %s)'
+                )
+                params.append(depth)
+                arms.append(
+                    (f'SELECT {i} AS "i", "_pk", "rank" FROM "r_b{i}"', bm_weight)
+                )
+        vec_weight = float(weights.get("vector", 1.0))
+        if layout.embedding and vec_weight > 0:
+            emb = next(iter(layout.embedding.values()))
+            vectors = self._embed_queries(emb, texts)
+            rows = [
+                (i, _vector_literal(v))
+                for i, v in enumerate(vectors)
+                if v is not None and any(v)
+            ]
+            if rows:
+                ctes.append(
+                    '"qv" AS (SELECT u."i"::int AS "i", u."v"::vector AS "v" FROM '
+                    'unnest(%s::int[], %s::text[]) AS u("i", "v"))'
+                )
+                params += [[i for i, _ in rows], [v for _, v in rows]]
+                ctes.append(
+                    '"r_v" AS (SELECT qv."i", x."_pk", x."rank" FROM "qv" CROSS JOIN '
+                    'LATERAL (SELECT y."_pk", row_number() OVER (ORDER BY y."d", '
+                    'y."_pk" COLLATE "C") AS "rank" FROM (SELECT n."_pk", '
+                    f'(n."v" <=> qv."v") AS "d" FROM {emb.narrow} n WHERE '
+                    'n."_pk" IN (SELECT "_pk" FROM "dom") OFFSET 0) AS y '
+                    'WHERE y."d" < 1 ORDER BY "rank" LIMIT %s) AS x)'
+                )
+                params.append(depth)
+                arms.append(('SELECT "i", "_pk", "rank" FROM "r_v"', vec_weight))
+        if not arms:
+            return []
+        union = " UNION ALL ".join(
+            f'SELECT a."i", a."_pk", %s::float8 / (%s + a."rank") AS "s" FROM ({sql}) a'
+            for sql, _w in arms
+        )
+        for _sql, weight in arms:
+            params += [weight, int(k)]
+        ctes.append(
+            '"per" AS (SELECT "i", "_pk", row_number() OVER (PARTITION BY "i" '
+            'ORDER BY sum("s") DESC, "_pk" COLLATE "C") AS "rank" '
+            f'FROM ({union}) AS u GROUP BY "i", "_pk")'
+        )
+        sql = (
+            "WITH "
+            + ", ".join(ctes)
+            + ' SELECT "_pk", min("rank" * 100000 + "i") AS "best" FROM "per" '
+            'WHERE "rank" <= %s GROUP BY "_pk" ORDER BY "best", "_pk" COLLATE "C"'
+        )
+        params.append(depth)
+        rows_out, _ = self._run(sql, params)
+        return [str(r[0]) for r in rows_out]
+
+    @staticmethod
+    def _embed_queries(
+        emb: EmbeddingLayout, texts: Sequence[str]
+    ) -> list[Optional[list[float]]]:
+        """One provider call for every text; ``None`` for each when it fails
+        or there is no provider (the vector arm is then off)."""
+        provider = emb.field_ref.provider if emb.field_ref is not None else None
+        if provider is None:
+            return [None] * len(texts)
+        from . import _blocking
+
+        try:
+            vectors = _blocking(provider.embed, list(texts), input_type="query")
+        except Exception as exc:
+            logger.warning("recall_each: embedding failed (%s); vector arm off", exc)
+            return [None] * len(texts)
+        return [list(v) if v else None for v in vectors]
+
     @staticmethod
     def _recall_decay(
         spec: ModelSpec, decay: Any

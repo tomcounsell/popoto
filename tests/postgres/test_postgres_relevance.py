@@ -267,20 +267,42 @@ def test_redis_bound_models_are_refused():
         find_relevant(RedisNote, "x", judge=LLMRelevanceJudge(ScriptedJudge({})))
 
 
-class RecallSpy:
-    """Wraps ``Query.recall`` to count calls and keep their arguments."""
+class EachSpy:
+    """Wraps the backend's ``recall_each`` to keep the sentences and keyword
+    arguments of every call, and counts the embedding provider's calls."""
 
-    def __init__(self, monkeypatch):
-        from popoto.models.query import Query
-
+    def __init__(self, monkeypatch, backend):
         self.calls = []
-        real = Query.recall
+        self.embeds = 0
+        real = backend.recall_each
+        real_embed = PROVIDER.embed
 
-        def spy(query, text, **kwargs):
-            self.calls.append((text, kwargs))
-            return real(query, text, **kwargs)
+        def spy(spec, texts, **kwargs):
+            self.calls.append((list(texts), kwargs))
+            return real(spec, texts, **kwargs)
 
-        monkeypatch.setattr(Query, "recall", spy)
+        def embed(texts, input_type=None):
+            self.embeds += 1
+            return real_embed(texts, input_type=input_type)
+
+        monkeypatch.setattr(backend, "recall_each", spy)
+        monkeypatch.setattr(PROVIDER, "embed", embed)
+
+
+def _loop_arm(text, **kwargs):
+    """The arm as one ``recall`` per sentence, merged by best rank."""
+    from popoto.recipes.relevance import split_sentences
+
+    best = {}
+    for i, sentence in enumerate(split_sentences(text)[:12]):
+        hits = Note.query.recall(
+            sentence, limit=30, weights={"decay": 0, **kwargs.get("weights", {})}
+        )
+        for rank, (r, _s) in enumerate(hits):
+            key = r.db_key.redis_key
+            if key not in best or (rank, i) < best[key]:
+                best[key] = (rank, i)
+    return sorted(best, key=lambda k: (best[k], k))
 
 
 def test_sentence_arm_finds_through_any_sentence(pg):
@@ -315,32 +337,46 @@ def test_sentence_arm_honours_allowed_and_scope(pg):
     assert keys == [_key("x1", "b")]
 
 
-def test_sentence_arm_on_empty_text_makes_no_search(pg, monkeypatch):
-    spy = RecallSpy(monkeypatch)
-    assert sentence_arm(Note, "  \n ") == []
-    assert spy.calls == []
-
-
-def test_sentence_arm_searches_at_most_the_pinned_number(pg, monkeypatch):
+def test_sentence_arm_ranks_each_sentence_as_recall_does(pg):
+    """One statement gives the order one recall per sentence gives."""
     _corpus()
-    spy = RecallSpy(monkeypatch)
+    _note("n5", "the deploy password rotates on friday", speaker="Ana", day=10)
+    text = "Pizza on friday? The staging deploy. Where is the password kept!"
+    assert sentence_arm(Note, text) == _loop_arm(text)
+    only_words = sentence_arm(Note, text, weights={"vector": 0})
+    assert only_words == _loop_arm(text, weights={"vector": 0})
+
+
+def test_sentence_arm_on_empty_text_makes_no_search(pg, monkeypatch):
+    spy = EachSpy(monkeypatch, pg)
+    assert sentence_arm(Note, "  \n ") == []
+    assert spy.calls == [] and spy.embeds == 0
+
+
+def test_sentence_arm_is_one_embedding_call_for_the_pinned_sentences(pg, monkeypatch):
+    _corpus()
+    spy = EachSpy(monkeypatch, pg)
     text = " ".join(f"Sentence {i} about staging." for i in range(15))
     sentence_arm(Note, text)
     assert Defaults.RELEVANCE_MAX_SENTENCES == 12
-    assert [t for t, _ in spy.calls] == [
-        f"Sentence {i} about staging." for i in range(12)
-    ]
-    assert all(kw["limit"] == Defaults.RELEVANCE_POOL for _t, kw in spy.calls)
+    ((texts, kwargs),) = spy.calls
+    assert texts == [f"Sentence {i} about staging." for i in range(12)]
+    assert kwargs["limit"] == Defaults.RELEVANCE_POOL
+    assert spy.embeds == 1
 
 
-def test_sentence_arm_leaves_out_the_decay_arm_unless_told(pg, monkeypatch):
+def test_sentence_arm_passes_weights_and_depth(pg, monkeypatch):
     _corpus()
-    spy = RecallSpy(monkeypatch)
-    sentence_arm(Note, "Staging.")
-    sentence_arm(Note, "Staging.", weights={"bm25": 2.0}, depth=5)
-    (_t, default), (_t2, given) = spy.calls
-    assert default["weights"] == {"decay": 0.0}
-    assert given["weights"] == {"bm25": 2.0} and given["limit"] == 5
+    spy = EachSpy(monkeypatch, pg)
+    keys = sentence_arm(Note, "Staging. Vault.", weights={"vector": 0}, depth=1)
+    ((_texts, kwargs),) = spy.calls
+    assert kwargs["weights"] == {"vector": 0} and kwargs["limit"] == 1
+    assert len(keys) <= 2
+
+
+def test_sentence_arm_refuses_a_redis_model():
+    with pytest.raises(BackendCapabilityError):
+        sentence_arm(RedisNote, "Hello there.")
 
 
 def test_a_reply_arm_brings_in_what_the_message_alone_misses(pg):

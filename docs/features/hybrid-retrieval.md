@@ -396,8 +396,55 @@ stronger model.
 **What it does not fix.** A message that names nothing it depends on. A
 short scheduling reply or an emoji carries no words or meaning that lead to
 the fact the reply turns on. In the test, one such case stayed out of the first stage's
-top 400 on both arms, even with an LLM rewrite of the message. Searching on
-the reply being drafted, not the incoming message, is the open lever there.
+top 400 on both arms, even with an LLM rewrite of the message, and searching
+the drafted reply (below) did not bring it in either.
+
+### Searching the drafted reply, one sentence at a time
+
+When a reply is drafted before it is sent, the draft says what the reply
+turns on better than a short incoming message does. One embedding of a long
+draft that covers several things matches none of them well, so
+`sentence_arm(model, draft, allowed=..., scope=...)` searches each of its
+first 12 sentences (`Defaults.RELEVANCE_MAX_SENTENCES`) on its own. It ranks
+each one as `recall()` ranks a query, BM25 and vector fused, and keeps each
+record at its best rank across sentences. The result is a ranked key list for
+`find_relevant`'s `extra_arms`:
+
+```python
+from popoto.recipes.relevance import sentence_arm
+
+arm = sentence_arm(Memory, draft, allowed=candidate_keys)
+hits = find_relevant(Memory, message, judge=judge, allowed=candidate_keys,
+                     extra_arms={"reply": arm}, context=..., now=...)
+```
+
+`split_sentences` does the splitting. A sentence ends at `.`, `?` or `!`
+before a capital, digit or non-Latin character, so "e.g. this" and
+"v1.11.0" stay whole. A bullet counts only at the start of a line. All the
+sentences are embedded in one call and ranked in one statement. The vector
+arm in that statement is exact over the candidates, so on a large model pass
+`allowed` or `scope`. There is no decay arm, because it would rank the same
+records first for every sentence.
+
+**Measured** on the same test, with a new seeded sample of 100 turns. The
+draft was the reply actually sent within the hour, which 61 of the 100 turns
+had:
+
+| | turns showing anything | results shown | relevant |
+|---|---:|---:|---:|
+| `find_relevant` on the message | 54 | 85 | 56 (66%) |
+| + `sentence_arm` on the draft | 62 | 107 | 69 (64%) |
+
+- **What it buys:** 13 more relevant results at about the same precision.
+- **What it costs:** one more embedding call, a median of 3 sentences.
+  - The search takes 1.9 s p50 and 5.7 s p95 locally.
+  - End to end, a message takes 7.3 s p50 and 12.7 s p95, against 4.9 s
+    and 8.0 s without the draft.
+  - The judge spend is unchanged, at about $0.0012.
+- **The catch:** it needs a draft, so a reply that uses it runs recall
+  twice, once before drafting and once on the draft.
+- **Likely optimistic:** a reply already sent can quote what was recalled
+  when it was written, which a first draft can't.
 
 ## See also
 
