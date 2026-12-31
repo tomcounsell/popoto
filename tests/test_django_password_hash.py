@@ -5,10 +5,10 @@ format; older hashes (passlib's from earlier popoto releases, or weaker
 Django-format ones) still verify and are rehashed on a successful check.
 """
 
+import importlib
 import os
 import subprocess
 import sys
-import types
 
 import pytest
 
@@ -17,6 +17,7 @@ from popoto.fields.field import Field
 from popoto.fields.shortcuts import AutoKeyField, BooleanField, KeyField
 from popoto.utils.django import user as user_module
 from popoto.utils.django.user import PASSWORD_HASH_ITERATIONS, User
+from tests.django_support import install_django
 
 PASSWORD = "correct horse"
 
@@ -50,6 +51,7 @@ class PasswordUser(User):
     _password = Field(default="")
     email = Field(default="")
     is_active = BooleanField(default=True)
+    is_email_verified = BooleanField(default=False)
     last_login = DatetimeField(null=True)
 
 
@@ -64,8 +66,9 @@ def fast(monkeypatch):
 def make_user():
     created = []
 
-    def _make(username, stored_hash, email=""):
-        u = PasswordUser(username=username, email=email)
+    def _make(username, stored_hash, email="", verified=False):
+        # Password sign-in needs a verified email (test_django_signin.py).
+        u = PasswordUser(username=username, email=email, is_email_verified=verified)
         u._password = stored_hash
         u.save()
         created.append(u)
@@ -222,22 +225,9 @@ def test_no_passlib_needed():
 
 @pytest.fixture
 def backend(monkeypatch):
-    try:
-        import django.contrib.auth.backends  # noqa: F401
-    except ImportError:
-        mods = {}
-        for name in (
-            "django",
-            "django.contrib",
-            "django.contrib.auth",
-            "django.contrib.auth.backends",
-        ):
-            mods[name] = types.ModuleType(name)
-        mods["django.contrib.auth.backends"].BaseBackend = type("BaseBackend", (), {})
-        for name, mod in mods.items():
-            monkeypatch.setitem(sys.modules, name, mod)
+    install_django(monkeypatch)
     monkeypatch.delitem(sys.modules, "popoto.utils.django.auth_backend", raising=False)
-    from popoto.utils.django import auth_backend
+    auth_backend = importlib.import_module("popoto.utils.django.auth_backend")
 
     monkeypatch.setattr(auth_backend, "User", PasswordUser)
     yield auth_backend.PopotoAuthBackend()
@@ -245,7 +235,9 @@ def backend(monkeypatch):
 
 
 def test_backend_password_sign_in_upgrades_hash(fast, make_user, backend):
-    u = make_user("ph_backend", PASSLIB_HASH, email="ph_backend@test.invalid")
+    u = make_user(
+        "ph_backend", PASSLIB_HASH, email="ph_backend@test.invalid", verified=True
+    )
     assert backend.authenticate(None, email=u.email, password="wrong") is None
     assert _reload(u).password == PASSLIB_HASH
     signed_in = backend.authenticate(None, email=u.email, password=PASSWORD)

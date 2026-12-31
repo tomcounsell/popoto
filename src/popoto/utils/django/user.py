@@ -49,9 +49,12 @@ Usage:
         grant_admin_access()
 
 Integration with Django:
-    This model does NOT integrate with Django's authentication backend
-    automatically. For Django projects, you'll need a custom authentication
-    backend that queries this Redis model instead of the Django ORM.
+    ``popoto.utils.django.auth_backend.PopotoAuthBackend`` signs users of this
+    model in by email, with a password or a one-time login code. Password
+    sign-in needs a verified email. Verify an address only through
+    ``mark_email_verified()``, which also drops any password set before the
+    address was proven, and ends the account's earlier sessions through
+    ``get_session_auth_hash()``.
 
 See Also:
     - Timestampable mixin for automatic timestamp management
@@ -63,6 +66,7 @@ import hashlib
 import hmac
 import secrets
 import string
+from collections.abc import Iterator
 from datetime import datetime
 from ...fields.field import Field
 from ...fields.datetime_field import DatetimeField
@@ -184,6 +188,19 @@ def _verify_password(raw_password: object, encoded: object) -> tuple[bool, bool]
 # Terms of service must be agreed to after this date to be considered valid.
 # Update this date when new terms are published.
 TERMS_EFFECTIVE_DATE = datetime(2024, 1, 1)
+
+# Django's salted_hmac key salt for session hashes (see get_session_auth_hash).
+SESSION_AUTH_HASH_KEY_SALT = "popoto.utils.django.user.User.get_session_auth_hash"
+
+
+def _declares(instance: Model, field_name: str) -> bool:
+    """True when the instance's model declares ``field_name`` as a field.
+
+    Subclassing a concrete popoto Model drops inherited fields, so a class
+    attribute can be a bare Field object rather than a stored value; only
+    ``_meta.fields`` says what is really persisted.
+    """
+    return field_name in type(instance)._meta.fields
 
 
 class User(Timestampable, Model):
@@ -309,7 +326,8 @@ class User(Timestampable, Model):
             raw_password: The plain text password to verify.
 
         Returns:
-            bool: True if the password matches, False otherwise.
+            bool: True if the password matches, False otherwise (and False
+                when no password is stored, as after mark_email_verified()).
 
         Example:
             user = User.query.get(username="alice")
@@ -334,12 +352,99 @@ class User(Timestampable, Model):
             updated in memory. A failed check never changes the hash. A user
             with no password, or a malformed hash, returns False.
         """
-        matches, needs_rehash = _verify_password(raw_password, self._password)
+        matches, needs_rehash = _verify_password(
+            raw_password, self._stored_password_hash()
+        )
         if matches and needs_rehash:
             self.password = raw_password
             if self._redis_key is not None:
                 self.save(update_fields=["_password"])
         return matches
+
+    def _stored_password_hash(self) -> str:
+        """The stored password hash, or "" when none is set or declared."""
+        if not _declares(self, "_password"):
+            return ""
+        return str(self._password or "")
+
+    @property
+    def has_verified_email(self) -> bool:
+        """True only when the model declares is_email_verified and it is set.
+
+        A model that does not declare the field counts as unverified, so a
+        subclass that forgot to re-declare it fails closed.
+        """
+        return _declares(self, "is_email_verified") and self.is_email_verified is True
+
+    def mark_email_verified(self) -> None:
+        """Record that the user has proven they hold their email address.
+
+        Call this from every route that verifies an address (a confirmation
+        link, a password-reset link before the new password is set, a login
+        code), never set ``is_email_verified = True`` directly:
+        on the first verification it also clears any password set before the
+        address was proven, because whoever registered the address may not be
+        the person who holds the mailbox. Setting the flag alone would leave a
+        stranger's password working on the owner's account.
+
+        On an already verified user it does nothing, so a password set after
+        verification is never dropped. Saves the user.
+
+        Because the password and the verified flag both change, the session
+        hash changes, so Django ends every session started before this call
+        (see ``get_session_auth_hash``). Call it before asking the user for a
+        password on a confirmation page, then write their session again
+        (with the new ``get_session_auth_hash()``) if they should stay signed
+        in. Django's own ``login()`` cannot store this model yet: it needs
+        ``_meta.pk``, which popoto's model metadata does not have.
+        """
+        if self.has_verified_email:
+            return
+        # Only declared fields are set: on a subclass that dropped one, the
+        # class attribute is a Field object, not a stored value.
+        updates = {"is_email_verified": True, "_password": ""}
+        declared = {k: v for k, v in updates.items() if _declares(self, k)}
+        for name, value in declared.items():
+            setattr(self, name, value)
+        if declared:
+            self.save()
+
+    def _session_auth_value(self) -> str:
+        return f"{self._stored_password_hash()}|{self.has_verified_email}"
+
+    def get_session_auth_hash(self) -> str:
+        """An HMAC of the password hash and verified flag, for Django sessions.
+
+        Django stores this in the session at ``login()`` and compares it on
+        every request, so a session ends when the password changes or the
+        email is first verified (``mark_email_verified``), as with Django's
+        own ``AbstractBaseUser``. Needs Django settings (``SECRET_KEY``).
+        """
+        from django.utils.crypto import salted_hmac
+
+        return salted_hmac(
+            SESSION_AUTH_HASH_KEY_SALT,
+            self._session_auth_value(),
+            algorithm="sha256",
+        ).hexdigest()
+
+    def get_session_auth_fallback_hash(self) -> Iterator[str]:
+        """Yield the session hash under each of ``settings.SECRET_KEY_FALLBACKS``.
+
+        Django calls this when a session's stored hash does not match
+        ``get_session_auth_hash()``, so sessions signed before a secret key
+        rotation are kept and re-signed, and others are flushed.
+        """
+        from django.conf import settings
+        from django.utils.crypto import salted_hmac
+
+        for secret in settings.SECRET_KEY_FALLBACKS:
+            yield salted_hmac(
+                SESSION_AUTH_HASH_KEY_SALT,
+                self._session_auth_value(),
+                secret=secret,
+                algorithm="sha256",
+            ).hexdigest()
 
     @property
     def serialized(self):
