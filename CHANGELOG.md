@@ -77,6 +77,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The Django helper's `User` now hashes passwords with PBKDF2-HMAC-SHA256 at
+  600,000 iterations (OWASP's current figure), up from passlib's default
+  29,000, in Django's own `pbkdf2_sha256$...` format, using only the standard
+  library. Existing hashes keep working: a passlib hash, or a Django-format
+  hash with fewer iterations, verifies and is rehashed and saved on the next
+  successful `check_password` (so on the next password sign-in through
+  `PopotoAuthBackend`); a stronger one is kept. passlib is no longer needed
+  (it was imported but never declared, so a fresh install failed on the first
+  password set). `check_password` on a user with no password, or a malformed
+  hash, now returns False instead of raising; setting a non-str password
+  raises `TypeError`.
 - The Django helper's passwordless login code is now a real one-time code.
   `popoto.utils.django.user.User.four_digit_login_code` was the last four
   digits of an md5 of the user's id, email and last login: no secret, no
