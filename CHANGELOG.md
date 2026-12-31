@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `popoto.recipes.relevance.sentence_arm(model, text, ...)` (Postgres only):
+  searches the first 12 sentences of a text (`split_sentences`,
+  `Defaults.RELEVANCE_MAX_SENTENCES`) each on its own, in one embedding call
+  and one statement, and keeps each record at its best rank. It is meant for
+  `find_relevant(extra_arms={"reply": ...})` on a drafted reply. On Valor's
+  live-recall test it showed 69 relevant results against 56, at 64%
+  precision against 66%, for about 2.4 s more per message (p50). It needs a
+  draft, so recall runs twice per reply. The backend method is
+  `PostgresBackend.recall_each`.
+
 ## [1.11.0] - 2026-12-31
 
 ### Added

@@ -16,6 +16,7 @@ from popoto.recipes.relevance import (  # noqa: E402
     LLMRelevanceJudge,
     RelevanceJudgeError,
     find_relevant,
+    sentence_arm,
 )
 
 DIM = 8
@@ -264,3 +265,137 @@ def test_an_unreadable_judge_reply_propagates(pg):
 def test_redis_bound_models_are_refused():
     with pytest.raises(BackendCapabilityError):
         find_relevant(RedisNote, "x", judge=LLMRelevanceJudge(ScriptedJudge({})))
+
+
+class EachSpy:
+    """Wraps the backend's ``recall_each`` to keep the sentences and keyword
+    arguments of every call, and counts the embedding provider's calls."""
+
+    def __init__(self, monkeypatch, backend):
+        self.calls = []
+        self.embeds = 0
+        real = backend.recall_each
+        real_embed = PROVIDER.embed
+
+        def spy(spec, texts, **kwargs):
+            self.calls.append((list(texts), kwargs))
+            return real(spec, texts, **kwargs)
+
+        def embed(texts, input_type=None):
+            self.embeds += 1
+            return real_embed(texts, input_type=input_type)
+
+        monkeypatch.setattr(backend, "recall_each", spy)
+        monkeypatch.setattr(PROVIDER, "embed", embed)
+
+
+def _loop_arm(text, **kwargs):
+    """The arm as one ``recall`` per sentence, merged by best rank."""
+    from popoto.recipes.relevance import split_sentences
+
+    best = {}
+    for i, sentence in enumerate(split_sentences(text)[:12]):
+        hits = Note.query.recall(
+            sentence, limit=30, weights={"decay": 0, **kwargs.get("weights", {})}
+        )
+        for rank, (r, _s) in enumerate(hits):
+            key = r.db_key.redis_key
+            if key not in best or (rank, i) < best[key]:
+                best[key] = (rank, i)
+    return sorted(best, key=lambda k: (best[k], k))
+
+
+def test_sentence_arm_finds_through_any_sentence(pg):
+    _corpus()
+    keys = sentence_arm(Note, "Lunch plans first. What is the staging password?")
+    assert _key("n3") in keys and _key("n1") in keys
+    only_first = sentence_arm(Note, "Lunch plans first.", weights={"vector": 0})
+    assert _key("n1") not in only_first
+
+
+def test_sentence_arm_keeps_each_record_at_its_best_rank(pg):
+    _corpus()
+    first = [r.db_key.redis_key for r, _ in Note.query.recall("pizza", limit=30)]
+    second = [r.db_key.redis_key for r, _ in Note.query.recall("vault", limit=30)]
+    assert first[0] == _key("n3") and second[0] == _key("n1")
+    keys = sentence_arm(Note, "Pizza. Vault.", weights={"vector": 0})
+    # Both are best at rank 0; the tie goes to the earlier sentence.
+    assert keys[:2] == [_key("n3"), _key("n1")]
+    keys = sentence_arm(Note, "Vault. Pizza.", weights={"vector": 0})
+    assert keys[:2] == [_key("n1"), _key("n3")]
+
+
+def test_sentence_arm_honours_allowed_and_scope(pg):
+    _corpus()
+    _note("x1", "staging password for team b", team="b")
+    keys = sentence_arm(
+        Note, "Staging password? Lunch.", allowed=[_key("n2"), _key("x1", "b")]
+    )
+    assert set(keys) <= {_key("n2"), _key("x1", "b")}
+    assert _key("n2") in keys
+    keys = sentence_arm(Note, "Staging password? Lunch.", scope="b")
+    assert keys == [_key("x1", "b")]
+
+
+def test_sentence_arm_ranks_each_sentence_as_recall_does(pg):
+    """One statement gives the order one recall per sentence gives."""
+    _corpus()
+    _note("n5", "the deploy password rotates on friday", speaker="Ana", day=10)
+    words = ["staging", "password", "pizza", "friday", "vault", "deploy", "lunch"]
+    for i in range(120):  # more than PG_RECALL_ARM_DEPTH: every arm truncates
+        picked = " ".join(words[(i * j) % len(words)] for j in (1, 2, 3))
+        _note(f"c{i:03d}", f"{picked} note {i}", day=1 + i % 28)
+    assert Defaults.PG_RECALL_ARM_DEPTH < 120
+    text = "Pizza on friday? The staging deploy. Where is the password kept!"
+    assert sentence_arm(Note, text) == _loop_arm(text)
+    only_words = sentence_arm(Note, text, weights={"vector": 0})
+    assert only_words == _loop_arm(text, weights={"vector": 0})
+
+
+def test_sentence_arm_on_empty_text_makes_no_search(pg, monkeypatch):
+    spy = EachSpy(monkeypatch, pg)
+    assert sentence_arm(Note, "  \n ") == []
+    assert spy.calls == [] and spy.embeds == 0
+
+
+def test_sentence_arm_is_one_embedding_call_for_the_pinned_sentences(pg, monkeypatch):
+    _corpus()
+    spy = EachSpy(monkeypatch, pg)
+    text = " ".join(f"Sentence {i} about staging." for i in range(15))
+    sentence_arm(Note, text)
+    assert Defaults.RELEVANCE_MAX_SENTENCES == 12
+    ((texts, kwargs),) = spy.calls
+    assert texts == [f"Sentence {i} about staging." for i in range(12)]
+    assert kwargs["limit"] == Defaults.RELEVANCE_POOL
+    assert spy.embeds == 1
+
+
+def test_sentence_arm_passes_weights_and_depth(pg, monkeypatch):
+    _corpus()
+    spy = EachSpy(monkeypatch, pg)
+    keys = sentence_arm(Note, "Staging. Vault.", weights={"vector": 0}, depth=1)
+    ((_texts, kwargs),) = spy.calls
+    assert kwargs["weights"] == {"vector": 0} and kwargs["limit"] == 1
+    assert len(keys) <= 2
+
+
+def test_sentence_arm_refuses_a_redis_model():
+    with pytest.raises(BackendCapabilityError):
+        sentence_arm(RedisNote, "Hello there.")
+
+
+def test_a_reply_arm_brings_in_what_the_message_alone_misses(pg):
+    """The story-19 shape: a short message names nothing; the drafted reply's
+    second sentence finds the record that matters."""
+    _note("k1", "the secret lives in the vault", speaker="Ana", day=6)
+    for i in range(40):
+        _note(f"f{i:02d}", f"ok sounds good for the call {i}", day=7)
+    stub = ScriptedJudge({"secret": 3})
+    assert find_relevant(Note, "ok", judge=LLMRelevanceJudge(stub)) == []
+    assert not any("secret" in c for c in stub.candidates())
+    stub2 = ScriptedJudge({"secret": 3})
+    arm = sentence_arm(Note, "Sure, booking it. I still need the credential.")
+    hits = find_relevant(
+        Note, "ok", judge=LLMRelevanceJudge(stub2), extra_arms={"reply": arm}
+    )
+    assert [r.note_id for r, _ in hits] == ["k1"]

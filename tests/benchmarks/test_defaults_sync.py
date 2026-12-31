@@ -250,6 +250,7 @@ class TestDefaultsSync:
             "RELEVANCE_LIMIT",
             "RELEVANCE_CANDIDATE_CHARS",
             "RELEVANCE_CONTEXT_CHARS",
+            "RELEVANCE_MAX_SENTENCES",
             "PG_BACKFILL_BATCH",
             "PG_BACKFILL_BUDGET_SECONDS",
             # Postgres TTL reaper (#759 M5): read from Defaults when a write

@@ -11,6 +11,7 @@ from popoto.recipes.relevance import (
     LLMRelevanceJudge,
     RelevanceJudgeError,
     _parse_grades,
+    split_sentences,
 )
 
 
@@ -136,3 +137,32 @@ def test_as_a_context_assembler_reranker_it_reorders_and_drops_nothing():
     finally:
         for r in JudgedNote.query.all():
             r.delete()
+
+
+@pytest.mark.parametrize(
+    "text, want",
+    [
+        ("Hi there. How are you? Fine!", ["Hi there.", "How are you?", "Fine!"]),
+        ("one line\nanother line", ["one line", "another line"]),
+        (
+            "- first\n  * second\n• third\n1. fourth\n2) fifth",
+            ["first", "second", "third", "fourth", "fifth"],
+        ),
+        ("see e.g. this one. Next", ["see e.g. this one.", "Next"]),
+        (
+            "v1.11.0 is out. Read https://example.com/a.b now",
+            ["v1.11.0 is out.", "Read https://example.com/a.b now"],
+        ),
+        (
+            "takes 2-3 days, a follow-up - maybe",
+            ["takes 2-3 days, a follow-up - maybe"],
+        ),
+        ('He said "done." Then left', ['He said "done."', "Then left"]),
+        ("no end mark here", ["no end mark here"]),
+        ("👍", ["👍"]),
+        ("", []),
+        ("  \n\t \n", []),
+    ],
+)
+def test_split_sentences(text, want):
+    assert split_sentences(text) == want
