@@ -233,4 +233,4 @@ unions each sentence's own top 3.
 - **Judge:** about $0.0012 against $0.0011, and 4.0 s against 3.8 s p50.
 - **End to end:** 8.3 s p50 and 16.8 s p95 on drafted turns, against 5.2 s
   and 8.8 s.
-- **Eval spend:** about $0.95.
+- **Eval spend:** $1.05 by the key's usage (an upper bound: the key is shared).
