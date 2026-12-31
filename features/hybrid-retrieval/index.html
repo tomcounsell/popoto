@@ -1819,6 +1819,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Relevant recall: search on meaning, show only what is needed">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#searching-the-drafted-reply-one-sentence-at-a-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Searching the drafted reply, one sentence at a time
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -3558,6 +3575,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Relevant recall: search on meaning, show only what is needed">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#searching-the-drafted-reply-one-sentence-at-a-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Searching the drafted reply, one sentence at a time
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4125,8 +4159,73 @@ stronger model.</p>
 <p><strong>What it does not fix.</strong> A message that names nothing it depends on. A
 short scheduling reply or an emoji carries no words or meaning that lead to
 the fact the reply turns on. In the test, one such case stayed out of the first stage's
-top 400 on both arms, even with an LLM rewrite of the message. Searching on
-the reply being drafted, not the incoming message, is the open lever there.</p>
+top 400 on both arms, even with an LLM rewrite of the message, and searching
+the drafted reply (below) did not bring it in either.</p>
+<h3 id="searching-the-drafted-reply-one-sentence-at-a-time">Searching the drafted reply, one sentence at a time<a class="headerlink" href="#searching-the-drafted-reply-one-sentence-at-a-time" title="Permanent link">&para;</a></h3>
+<p>When a reply is drafted before it is sent, the draft says what the reply
+turns on better than a short incoming message does. One embedding of a long
+draft that covers several things matches none of them well, so
+<code>sentence_arm(model, draft, allowed=..., scope=...)</code> searches each of its
+first 12 sentences (<code>Defaults.RELEVANCE_MAX_SENTENCES</code>) on its own. It ranks
+each one as <code>recall()</code> ranks a query, BM25 and vector fused, and keeps each
+record at its best rank across sentences. The result is a ranked key list for
+<code>find_relevant</code>'s <code>extra_arms</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">popoto.recipes.relevance</span><span class="w"> </span><span class="kn">import</span> <span class="n">sentence_arm</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="n">arm</span> <span class="o">=</span> <span class="n">sentence_arm</span><span class="p">(</span><span class="n">Memory</span><span class="p">,</span> <span class="n">draft</span><span class="p">,</span> <span class="n">allowed</span><span class="o">=</span><span class="n">candidate_keys</span><span class="p">)</span>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="n">hits</span> <span class="o">=</span> <span class="n">find_relevant</span><span class="p">(</span><span class="n">Memory</span><span class="p">,</span> <span class="n">message</span><span class="p">,</span> <span class="n">judge</span><span class="o">=</span><span class="n">judge</span><span class="p">,</span> <span class="n">allowed</span><span class="o">=</span><span class="n">candidate_keys</span><span class="p">,</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>                     <span class="n">extra_arms</span><span class="o">=</span><span class="p">{</span><span class="s2">"reply"</span><span class="p">:</span> <span class="n">arm</span><span class="p">},</span> <span class="n">context</span><span class="o">=...</span><span class="p">,</span> <span class="n">now</span><span class="o">=...</span><span class="p">)</span>
+</code></pre></div>
+<p><code>split_sentences</code> does the splitting. A sentence ends at <code>.</code>, <code>?</code> or <code>!</code>
+before a capital, digit or non-Latin character, so "e.g. this" and
+"v1.11.0" stay whole. A bullet counts only at the start of a line. All the
+sentences are embedded in one call and ranked in one statement. The vector
+arm in that statement is exact over the candidates, so on a large model pass
+<code>allowed</code> or <code>scope</code>. There is no decay arm, because it would rank the same
+records first for every sentence.</p>
+<p><strong>Measured</strong> on the same test, with a new seeded sample of 100 turns. The
+draft was the reply actually sent within the hour, which 61 of the 100 turns
+had:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align: right;">turns showing anything</th>
+<th style="text-align: right;">results shown</th>
+<th style="text-align: right;">relevant</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>find_relevant</code> on the message</td>
+<td style="text-align: right;">54</td>
+<td style="text-align: right;">85</td>
+<td style="text-align: right;">56 (66%)</td>
+</tr>
+<tr>
+<td>+ <code>sentence_arm</code> on the draft</td>
+<td style="text-align: right;">62</td>
+<td style="text-align: right;">107</td>
+<td style="text-align: right;">69 (64%)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>What it buys:</strong> 11 to 13 more relevant results at about the same
+  precision. Measured twice: the table's run ranked each sentence's arms 30
+  deep, and an earlier run with one <code>recall()</code> per sentence (which ranks
+  exactly as <code>sentence_arm</code> now does, each arm 50 deep) gave 68 relevant
+  against 57.</li>
+<li><strong>What it costs:</strong> one more embedding call, a median of 3 sentences.</li>
+<li>The search takes 1.9 s p50 and 5.7 s p95 locally.</li>
+<li>End to end, a message takes 7.3 s p50 and 12.7 s p95, against 4.9 s
+    and 8.0 s without the draft.</li>
+<li>The judge spend is unchanged, at about $0.0012.</li>
+<li><strong>The catch:</strong> it needs a draft, so a reply that uses it runs recall
+  twice, once before drafting and once on the draft.</li>
+<li><strong>Likely optimistic:</strong> a reply already sent can quote what was recalled
+  when it was written, which a first draft can't.</li>
+</ul>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../../fields/#bm25field">BM25Field in Models and Fields</a> -- field configuration reference</li>
