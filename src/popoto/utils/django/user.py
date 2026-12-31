@@ -15,8 +15,13 @@ Design Decisions:
     1. **Django Field Parity**: Includes is_staff, is_superuser, is_active
        with identical semantics to django.contrib.auth.User.
 
-    2. **Secure Password Storage**: Uses PBKDF2-SHA256 via passlib, matching
-       Django's default hasher. Passwords are never stored in plain text.
+    2. **Secure Password Storage**: PBKDF2-HMAC-SHA256 at
+       ``PASSWORD_HASH_ITERATIONS`` (OWASP's current figure), standard library
+       only, written in Django's own ``pbkdf2_sha256$...`` format so a hash
+       can move into Django's ORM unchanged. Older or weaker hashes
+       (including passlib's ``$pbkdf2-sha256$`` from earlier popoto
+       releases) still verify and are upgraded on the next successful
+       ``check_password``. Passwords are never stored in plain text.
 
     3. **Batteries Included**: Common patterns like email verification,
        terms acceptance, and beta testing are built-in rather than requiring
@@ -53,7 +58,11 @@ See Also:
     - KeyField for understanding username uniqueness enforcement
 """
 
+import base64
+import hashlib
+import hmac
 import secrets
+import string
 from datetime import datetime
 from ...fields.field import Field
 from ...fields.datetime_field import DatetimeField
@@ -103,6 +112,74 @@ if n >= max then
 end
 return 0
 """
+
+# Password hashing (see User.password). OWASP Password Storage Cheat Sheet:
+# PBKDF2-HMAC-SHA256 at 600,000 iterations. Pinned here, not a kwarg. A stored
+# hash with fewer iterations is rehashed on the next successful check; one
+# with more (Django's own default is higher) is kept as is.
+PASSWORD_HASH_ITERATIONS = 600_000
+_DJANGO_PBKDF2_PREFIX = "pbkdf2_sha256"
+_PASSLIB_PBKDF2_PREFIX = "$pbkdf2-sha256$"
+_SALT_LENGTH = 22  # Django's salt: 22 chars of [a-zA-Z0-9], ~131 bits
+_SALT_ALPHABET = string.ascii_letters + string.digits
+
+
+def _hash_password(raw_password: str, iterations: int) -> str:
+    """Hash in Django's PBKDF2PasswordHasher format."""
+    if not isinstance(raw_password, str):
+        raise TypeError("password must be a str")
+    salt = "".join(secrets.choice(_SALT_ALPHABET) for _ in range(_SALT_LENGTH))
+    dk = hashlib.pbkdf2_hmac(
+        "sha256", raw_password.encode("utf-8"), salt.encode("ascii"), iterations
+    )
+    encoded = base64.b64encode(dk).decode("ascii")
+    return f"{_DJANGO_PBKDF2_PREFIX}${iterations}${salt}${encoded}"
+
+
+def _ab64_decode(value: str) -> bytes:
+    """Decode passlib's adapted base64 ('.' for '+', no padding)."""
+    value = value.replace(".", "+")
+    return base64.b64decode(value + "=" * (-len(value) % 4), validate=True)
+
+
+def _verify_password(raw_password: object, encoded: object) -> tuple[bool, bool]:
+    """Check ``raw_password`` against a stored hash.
+
+    Returns ``(matches, needs_rehash)``. Accepts Django's ``pbkdf2_sha256$``
+    format and passlib's ``$pbkdf2-sha256$`` (always rehashed). Anything
+    empty, malformed or of another scheme is ``(False, False)``, never an
+    exception.
+    """
+    if not isinstance(raw_password, str) or not isinstance(encoded, str):
+        return False, False
+    password = raw_password.encode("utf-8")
+    try:
+        if encoded.startswith(_PASSLIB_PBKDF2_PREFIX):
+            rounds, salt_b64, dk_b64 = encoded[len(_PASSLIB_PBKDF2_PREFIX) :].split("$")
+            iterations = int(rounds)
+            salt = _ab64_decode(salt_b64)
+            expected = _ab64_decode(dk_b64)
+            stale = True
+        elif encoded.startswith(_DJANGO_PBKDF2_PREFIX + "$"):
+            _, rounds, salt_text, dk_b64 = encoded.split("$")
+            iterations = int(rounds)
+            salt = salt_text.encode("ascii")
+            expected = base64.b64decode(dk_b64, validate=True)
+            stale = iterations < PASSWORD_HASH_ITERATIONS
+        else:
+            return False, False
+    except (ValueError, UnicodeEncodeError):
+        # binascii.Error is a ValueError subclass
+        return False, False
+    if iterations < 1 or not expected:
+        return False, False
+    actual = hashlib.pbkdf2_hmac(
+        "sha256", password, salt, iterations, dklen=len(expected)
+    )
+    if not hmac.compare_digest(actual, expected):
+        return False, False
+    return True, stale
+
 
 # Terms of service must be agreed to after this date to be considered valid.
 # Update this date when new terms are published.
@@ -190,8 +267,8 @@ class User(Timestampable, Model):
         or retrievable.
 
         Returns:
-            str: The PBKDF2-SHA256 hash of the password, or empty string
-                if no password has been set.
+            str: The stored hash (``pbkdf2_sha256$<iterations>$<salt>$<hash>``,
+                Django's format), or empty string if no password has been set.
 
         Note:
             To verify a password, use check_password() instead of comparing
@@ -203,26 +280,26 @@ class User(Timestampable, Model):
     def password(self, raw_password):
         """Hash and store a new password.
 
-        Automatically applies PBKDF2-SHA256 hashing when setting a password.
+        Automatically applies PBKDF2-HMAC-SHA256 hashing when setting a password.
         This design prevents accidental plain-text storage and ensures
         consistent security practices.
 
         Args:
-            raw_password: The plain text password to hash and store.
+            raw_password: The plain text password to hash and store (a str;
+                anything else raises TypeError).
 
         Example:
             user.password = "my_secure_password"  # Hashed automatically
             user.save()
 
         Security Note:
-            Uses passlib's pbkdf2_sha256 with default rounds (29000 as of
-            passlib 1.7). This matches Django's default hasher strength.
+            ``PASSWORD_HASH_ITERATIONS`` (600,000, OWASP's current figure for
+            PBKDF2-SHA256) with a random 22-character salt, in the format
+            Django's ``PBKDF2PasswordHasher`` reads and writes.
         """
-        from passlib.hash import pbkdf2_sha256
+        self._password = _hash_password(raw_password, PASSWORD_HASH_ITERATIONS)
 
-        self._password = pbkdf2_sha256.hash(raw_password)
-
-    def check_password(self, raw_password):
+    def check_password(self, raw_password: object) -> bool:
         """Verify a plain text password against the stored hash.
 
         This is the secure way to authenticate users. The method uses
@@ -247,10 +324,22 @@ class User(Timestampable, Model):
         Security Note:
             Always use this method rather than comparing hashes directly.
             Direct comparison is vulnerable to timing attacks.
-        """
-        from passlib.hash import pbkdf2_sha256
 
-        return pbkdf2_sha256.verify(raw_password, self._password)
+        Rehashing:
+            When the password matches a hash weaker than the current cost (a
+            passlib hash from an earlier popoto release, or a Django-format
+            hash with fewer iterations), the password is rehashed. A saved
+            user gets the new hash saved (``update_fields=["_password"]``),
+            as Django's own ``check_password`` does; an unsaved one is only
+            updated in memory. A failed check never changes the hash. A user
+            with no password, or a malformed hash, returns False.
+        """
+        matches, needs_rehash = _verify_password(raw_password, self._password)
+        if matches and needs_rehash:
+            self.password = raw_password
+            if self._redis_key is not None:
+                self.save(update_fields=["_password"])
+        return matches
 
     @property
     def serialized(self):

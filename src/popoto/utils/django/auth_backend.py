@@ -89,7 +89,9 @@ class PopotoAuthBackend(BaseBackend):
             None: If user not found, inactive, or credentials invalid
 
         Side Effects:
-            Updates user.last_login timestamp on successful authentication
+            Updates user.last_login timestamp on successful authentication.
+            A password sign-in against an older, weaker hash saves the
+            password rehashed at the current cost (User.check_password).
         """
         users = User.query.filter(email=email)
         if len(users) == 0:
